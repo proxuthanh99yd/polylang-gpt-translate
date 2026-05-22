@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "respectGitignore": true,
+  "outputStyle": "plgt-terse",
+  "permissions": {
+    "allow": [
+      "Read",
+      "Bash(composer test)",
+      "Bash(vendor/bin/phpunit *)",
+      "Bash(php -l *)",
+      "Bash(composer dump-autoload)",
+      "Bash(composer analyse)",
+      "Bash(composer cs)",
+      "Bash(ls *)",
+      "Bash(pwd)",
+      "Bash(grep *)"
+    ],
+    "ask": [
+      "Bash(composer install)",
+      "Bash(composer update *)",
+      "Bash(git commit *)",
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Bash(rm -rf *)",
+      "Bash(wp db *)",
+      "Bash(mysql *)",
+      "Bash(wp option update *)",
+      "Bash(wp post delete *)",
+      "Bash(wp term delete *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 .claude/hooks/prevent-secret-writes.py",
+            "timeout": 10,
+            "statusMessage": "Checking secrets..."
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 .claude/hooks/guard-dangerous-wp-commands.py",
+            "timeout": 10,
+            "statusMessage": "Checking command..."
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 .claude/hooks/suggest-validation.py",
+            "timeout": 10,
+            "statusMessage": "Checking validation hints..."
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "aikido@claude-plugins-official": true,
+    "context7@claude-plugins-official": true,
+    "github@claude-plugins-official": true,
+    "playwright@claude-plugins-official": true
+  }
+}

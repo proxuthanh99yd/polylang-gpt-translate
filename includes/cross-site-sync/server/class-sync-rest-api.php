@@ -285,7 +285,15 @@ class Sync_REST_API
             return new WP_Error('missing_fields', 'source_site must be a valid URL', ['status' => 400]);
         }
 
-        // 4. Import taxonomy term
+        // 4. ACF entity-field policy (mirrors the post route)
+        $acf_entity_sync_policy = sanitize_key($data['acf_entity_sync_policy'] ?? '');
+        if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+            $acf_entity_sync_policy = 'skip';
+        }
+        $data['acf_entity_sync_policy'] = $acf_entity_sync_policy;
+        $data['skip_acf_entity_fields'] = $acf_entity_sync_policy === 'skip';
+
+        // 5. Import taxonomy term
         $importer = new Data_Importer();
         $result = $importer->import_taxonomy_term($data);
 

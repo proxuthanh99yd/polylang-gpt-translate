@@ -35,6 +35,27 @@ if (!class_exists('PLGT_ACF_Term_Handler_Base')) {
         }
 
         /**
+         * ACF field types that reference other entities and must not be
+         * force-translated during cross-site sync.
+         */
+        protected const ENTITY_FIELD_TYPES = ['post_object', 'relationship', 'page_link', 'taxonomy'];
+
+        /**
+         * Whether entity sub-fields must be skipped for this term.
+         * Mirrors the post side: cross-site sync is signalled by translating a
+         * term into itself, and the policy is stored as term meta on import.
+         */
+        protected function should_skip_entity_fields(int $term_id): bool
+        {
+            $is_cross_site_sync = $this->original_id && $this->original_id === $term_id;
+            if (!$is_cross_site_sync) {
+                return false;
+            }
+
+            return sanitize_key(get_term_meta($term_id, '_plgt_acf_entity_sync_policy', true)) === 'skip';
+        }
+
+        /**
          * Get sub field key based on field type
          */
         protected function get_sub_field_key(string $field_name, string $sub_key, array $field): string

@@ -128,7 +128,13 @@ class PLGT_Core_Auto_Translate
         
         $update_result = wp_update_post($update_data);
 
-        // Handle ACF fields translation - force full translation for newly created posts
+        // Handle ACF fields translation.
+        // Full mode (not *_only_empty) on purpose - this matches Polylang.
+        // Polylang copies metas unconditionally when a translation is CREATED
+        // (PLL_Sync_Metas::copy() with $sync = false) and only synchronizes the
+        // explicitly-marked "sync" fields on later saves. auto_translate_post()
+        // bails out unless $_GET['from_post'] + $_GET['new_lang'] are present, so
+        // this only ever runs at creation time - the same moment Polylang copies.
         if (!is_wp_error($update_result)) {
             PLGT_ACF_Integration::translate_acf_fields_for_post($post_id, $original_id, $original_lang, $new_lang);
 

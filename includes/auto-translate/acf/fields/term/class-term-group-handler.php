@@ -40,9 +40,19 @@ if (!class_exists('PLGT_ACF_Term_Group_Handler')) {
                 update_term_meta($term_id, '_' . $field_name, $field_key);
             }
 
+            $skip_acf_entity_fields = $this->should_skip_entity_fields($term_id);
+
             // Update each sub field separately using Collection
             Collection::get_processable_sub_fields($field['sub_fields'])
-                ->filter(function ($sub_field) use ($translated_value) {
+                ->filter(function ($sub_field) use ($translated_value, $skip_acf_entity_fields) {
+                    if ($skip_acf_entity_fields && in_array($sub_field['type'] ?? '', self::ENTITY_FIELD_TYPES, true)) {
+                        PLGT_Logger::acf_term('Skipping entity sub-field during cross-site sync translation', [
+                            'sub_field_name' => $sub_field['name'] ?? '',
+                            'sub_field_type' => $sub_field['type'] ?? ''
+                        ], 'debug');
+                        return false;
+                    }
+
                     $sub_key = $sub_field['name'];
                     return isset($translated_value[$sub_key]);
                 })

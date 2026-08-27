@@ -2,6 +2,23 @@
 
 ## Trạng thái gần nhất
 
+## [2026-08-27 15:45] — Audit Phase 7: đóng nốt #11, #16, bảng giá model
+
+**Thay đổi:**
+- modified `includes/cross-site-sync/server/class-sync-rest-api.php`, `class-data-importer.php`
+- modified `includes/auto-translate/acf/fields/term/class-term-handler-base.php`, `class-term-group-handler.php`, `class-term-repeater-handler.php`, `class-term-field-processor.php`
+- modified `includes/class-settings.php`, `includes/auto-translate/core/class-core-auto-translate.php`
+- modified `docs/audit-phase-7-report.md`
+
+**Lý do:**
+- #11: mirror `_plgt_acf_entity_sync_policy` sang term family (route taxonomy parse policy, importer lưu term meta, skip entity field ở 3 tầng xử lý).
+- #16: đối chiếu source Polylang xác nhận full mode là đúng (Polylang chép hết lúc tạo bản dịch, `$sync = false`) — giữ nguyên code, ghi lý do thành comment.
+- `format_model_info()` lấy `get_default_models()` làm nguồn chuẩn nên `gpt-5.5`/`gpt-5.4` không còn rơi vào giá generic.
+
+**Trạng thái:** ✅ Hoàn thành phần code. Ngoài code vẫn phải revoke API key ở commit a816214 và điền `plgt_sync_web_a_public_key` trên Web B trước khi deploy.
+
+**Branch:** `main`
+
 ## [2026-08-27 15:10] — Audit Phase 7: áp 16 fix bug
 
 **Thay đổi:**

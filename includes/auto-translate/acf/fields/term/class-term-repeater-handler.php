@@ -38,12 +38,18 @@ if (!class_exists('PLGT_ACF_Term_Repeater_Handler')) {
             update_term_meta($term_id, $sub_field_key, count($sub_value));
             update_term_meta($term_id, '_' . $sub_field_key, $sub_field['key']);
 
+            $skip_acf_entity_fields = $this->should_skip_entity_fields($term_id);
+
             // Update each repeater row using Collection
             Collection::collect_repeater_rows($sub_value)
-                ->each(function ($row, $row_index) use ($sub_field, $sub_field_key, $term_id, $original_lang, $new_lang) {
+                ->each(function ($row, $row_index) use ($sub_field, $sub_field_key, $term_id, $original_lang, $new_lang, $skip_acf_entity_fields) {
                     // Process repeater row sub fields using Collection
                     Collection::get_processable_sub_fields($sub_field['sub_fields'])
-                        ->filter(function ($row_sub_field) use ($row) {
+                        ->filter(function ($row_sub_field) use ($row, $skip_acf_entity_fields) {
+                            if ($skip_acf_entity_fields && in_array($row_sub_field['type'] ?? '', self::ENTITY_FIELD_TYPES, true)) {
+                                return false;
+                            }
+
                             $row_sub_key = $row_sub_field['name'];
                             return isset($row[$row_sub_key]);
                         })

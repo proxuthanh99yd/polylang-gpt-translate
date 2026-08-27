@@ -1820,6 +1820,10 @@ class Data_Importer
             update_term_meta($term_id, '_plgt_sync_source_taxonomy', $taxonomy);
         }
 
+        // Mirror of the post side: record the ACF entity-field policy so the
+        // term translation pass knows whether to skip relationship/taxonomy fields.
+        update_term_meta($term_id, '_plgt_acf_entity_sync_policy', $data['acf_entity_sync_policy'] ?? (($data['skip_acf_entity_fields'] ?? true) ? 'skip' : 'import'));
+
         // 4. Import term meta (ACF fields)
         if (!empty($term_meta)) {
             $this->import_term_meta($term_id, $term_meta, \plgt_get_url_host($source_site));

@@ -85,6 +85,21 @@ if (!class_exists('PLGT_ACF_Term_Field_Processor')) {
                     return true;
                 }
 
+                // Skip entity fields during cross-site sync (mirrors the post side).
+                // Cross-site sync translates a term into itself; the policy is
+                // stored as term meta by the importer.
+                $is_cross_site_sync = $this->original_id && $this->original_id === $term_id;
+                if ($is_cross_site_sync
+                    && sanitize_key(get_term_meta($term_id, '_plgt_acf_entity_sync_policy', true)) === 'skip'
+                    && in_array($field['type'], ['post_object', 'relationship', 'page_link', 'taxonomy'], true)
+                ) {
+                    PLGT_Logger::acf_term('Skipping entity field during cross-site sync translation', [
+                        'field_key' => $field_key,
+                        'field_type' => $field['type']
+                    ], 'debug');
+                    return true;
+                }
+
                 $field_name = $field['name'] ?? $field_key;
 
                 // Handle media fields with copy_once/sync/empty pll_state - use Media Copier to preserve ID format

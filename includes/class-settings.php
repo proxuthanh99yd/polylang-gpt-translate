@@ -410,6 +410,10 @@ class PLGT_Settings
             ]
         ];
 
+        // get_default_models() is the source of truth for current models; the
+        // table above only carries legacy ids it no longer lists.
+        $model_pricing = $this->get_default_models() + $model_pricing;
+
         return $model_pricing[$model_id] ?? [
             'name' => $model_id,
             'input_cost' => 0.0025,

@@ -357,7 +357,7 @@ Không phải fatal. Nên xoá để tránh sửa nhầm file.
 
 ---
 
-## 7. Cần xác nhận chủ ý
+## 7. Đã xác minh — KHÔNG phải bug (đóng #16)
 
 `includes/auto-translate/core/class-core-auto-translate.php:131-133`
 
@@ -371,7 +371,22 @@ Nhánh `copy` / `copy_once` trong `class-post-translation-handler.php:262-277` *
 
 Bình thường `$post_id` là post dịch mới toanh nên rủi ro thấp. Nhưng nếu flow này chạy lại (hoặc code tương lai gọi `auto_translate_post()` cho post đã có ACF content) thì field `copy`/`copy_once` sẽ bị ghi đè — trước đây thì không.
 
-→ Xác nhận đây là hành vi mong muốn, và thêm regression test.
+### Kết luận: full mode ĐÚNG, giữ nguyên
+
+Đối chiếu source Polylang thật (`wp-content/plugins/polylang/src/modules/sync/`):
+
+| Thời điểm | Polylang làm gì | Cờ |
+|---|---|---|
+| **Tạo bản dịch mới** | chép hết meta, ghi đè không điều kiện | `$sync = false` |
+| Lưu lại các lần sau | chỉ đồng bộ field được đánh dấu `sync` | `$sync = true` |
+
+`PLL_Sync_Metas::copy()` (`sync-metas.php:349`) gọi `get_metas_to_copy($from, $to, $lang, $sync)`; hàm này (`sync-post-metas.php`) chỉ lọc theo `$this->options['sync']` khi `$sync === true`, còn lúc tạo mới thì lấy toàn bộ public meta.
+
+`auto_translate_post()` thoát sớm nếu thiếu `$_GET['from_post']` / `$_GET['new_lang']`, tức **chỉ chạy lúc tạo bản dịch** — đúng nhánh `$sync = false`. Vậy full mode khớp Polylang; `only_empty` mới là lệch.
+
+Đã ghi lý do thành comment tại `class-core-auto-translate.php:130-136` để lần sau không đổi nhầm.
+
+**Divergence còn lại (không thuộc #16, chưa xử lý):** PLGT xử lý `sync` giống hệt `copy`/`copy_once` — vì hook không bao giờ chạy lại nên field `sync` thực tế chỉ chép một lần, khác Polylang (đồng bộ mọi lần lưu). Đây là thiếu tính năng, không phải bug.
 
 ---
 

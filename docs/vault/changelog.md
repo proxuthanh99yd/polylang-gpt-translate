@@ -1,5 +1,11 @@
 # Changelog
 
+### 2026-08-27 — Đóng nốt Audit Phase 7 (#11, #16, bảng giá model)
+
+- **Files:** `includes/auto-translate/acf/fields/term/*.php`, `includes/cross-site-sync/server/*.php`, `includes/class-settings.php`, `includes/auto-translate/core/class-core-auto-translate.php`
+- **Type:** fix
+- **Note:** #11 parity entity-sync-policy cho term (helper `should_skip_entity_fields()` ở base class, skip ở processor/group/repeater, route taxonomy parse policy, importer lưu term meta). #16 xác minh full mode khớp Polylang `PLL_Sync_Metas::copy($sync = false)` — giữ nguyên, thêm comment giải thích. `format_model_info()` derive từ `get_default_models()`. 115 test pass / 2 skip, phpstan + phpcs sạch.
+
 ### 2026-08-27 — Áp fix Audit Phase 7
 
 - **Files:** `includes/cross-site-sync/server/*.php`, `includes/auto-translate/acf/**`, `includes/helpers.php`, `includes/class-settings.php`, `tests/**`

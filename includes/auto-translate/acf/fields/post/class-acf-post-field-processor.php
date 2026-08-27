@@ -56,7 +56,7 @@ class PLGT_ACF_Post_Field_Processor
      */
     public function process_only_empty_fields($post_id, $original_id, $original_lang, $new_lang)
     {
-        return PLGT_ACF_Post_Empty_Field_Handler::translate_only_empty($post_id, $original_id, $original_lang, $new_lang);
+        PLGT_ACF_Post_Empty_Field_Handler::translate_only_empty($post_id, $original_id, $original_lang, $new_lang);
     }
 
     /**

@@ -67,7 +67,7 @@ class PLGT_ACF_Integration
      */
     public static function translate_acf_fields_for_term($term_id, $original_id, $original_lang, $new_lang)
     {
-        return PLGT_ACF_Term_Handler::translate_acf_fields_for_term($term_id, $original_id, $original_lang, $new_lang);
+        PLGT_ACF_Term_Handler::translate_acf_fields_for_term($term_id, $original_id, $original_lang, $new_lang);
     }
 
     /**
@@ -78,7 +78,7 @@ class PLGT_ACF_Integration
     public static function translate_acf_fields_for_term_only_empty($term_id, $original_id, $original_lang, $new_lang)
     {
         // Redirect to translate_acf_fields_for_term (logic for only_empty is handled internally)
-        return PLGT_ACF_Term_Handler::translate_acf_fields_for_term($term_id, $original_id, $original_lang, $new_lang);
+        PLGT_ACF_Term_Handler::translate_acf_fields_for_term($term_id, $original_id, $original_lang, $new_lang);
     }
 
     /**
@@ -86,16 +86,16 @@ class PLGT_ACF_Integration
      */
     public static function acf_term_translate_on_save_callback($term_id, $tt_id, $taxonomy)
     {
-        return PLGT_ACF_Term_Handler::acf_term_translate_on_save_callback($term_id, $tt_id, $taxonomy);
-        }
+        PLGT_ACF_Term_Handler::acf_term_translate_on_save_callback($term_id, $tt_id, $taxonomy);
+    }
 
     /**
      * Log all ACF fields for all term translations after translation
      */
     public static function log_all_acf_fields_for_all_languages($term_id)
     {
-        return PLGT_ACF_Term_Handler::log_all_acf_fields_for_all_languages($term_id);
-                            }
+        PLGT_ACF_Term_Handler::log_all_acf_fields_for_all_languages($term_id);
+    }
 
     /**
      * Log all ACF fields for all post translations after translation

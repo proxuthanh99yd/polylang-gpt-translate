@@ -1,5 +1,23 @@
 # Changelog
 
+### 2026-08-27 — Áp fix Audit Phase 7
+
+- **Files:** `includes/cross-site-sync/server/*.php`, `includes/auto-translate/acf/**`, `includes/helpers.php`, `includes/class-settings.php`, `tests/**`
+- **Type:** fix
+- **Note:** 16 fix. HIGH: fatal `\PLGT_ACF_Post_Blocker_Manager::is_translating()`; `return`→`continue` ở repeater updater; REST auth chỉ dùng key pinned (fail closed 403 nếu chưa cấu hình — BREAKING); ownership check `target_post_id`/`target_term_id`; redact header RSA theo tên đã canonicalize. MED/LOW: `$require_host` opt-in cho `plgt_is_safe_remote_media_url()`, thread `$allowed_host` qua 17 call site media phía term, default model `gpt-5.5`, `array_merge`→`+`, xoá file trùng. Test 115 pass/2 skip, phpstan + phpcs sạch.
+
+### 2026-08-27 — Audit Phase 7: quét bug toàn project
+
+- **Files:** `docs/audit-phase-7-report.md`
+- **Type:** docs
+- **Note:** 5 agent review song song + verify thủ công. 1 CRITICAL (API key lộ trên GitHub commit `a816214`), 5 HIGH (REST auth bypass `class-sync-rest-api.php:466-476`, ghi đè post tuỳ ý `class-data-importer.php:34`, fatal class không tồn tại `class-post-translation-handler.php:545`, `return` thay `continue` `class-post-repeater-updater.php:241`, log header RSA không redact `class-sync-rest-api.php:393-402`), 5 MED, 4 LOW. Chưa sửa code.
+
+### 2026-08-27 — Viết lại CLAUDE.md (/init)
+
+- **Files:** `CLAUDE.md`, `docs/vault/project-snapshot.md`, `docs/vault/changelog.md`
+- **Type:** docs
+- **Note:** Thêm phần Autoloading (classmap trong composer.json mới là cơ chế load class thật, PSR-4 không khớp tên file kebab-case), luồng auto-translate 2 hook, phân tầng ACF post/term song song, auth thủ công của REST `plgt/v1`, và 3 tầng test.
+
 ### 2026-08-24 — Fix fatal error trên front-end (PLGT_Public::enqueue_assets)
 
 - **Files:** `includes/class-public.php`, `docs/vault/project-snapshot.md`, `docs/vault/changelog.md`

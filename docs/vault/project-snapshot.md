@@ -2,6 +2,50 @@
 
 ## Trạng thái gần nhất
 
+## [2026-08-27 15:10] — Audit Phase 7: áp 16 fix bug
+
+**Thay đổi:**
+- modified `includes/auto-translate/acf/handlers/class-post-translation-handler.php`, `includes/auto-translate/acf/fields/post/class-post-repeater-updater.php`, `includes/auto-translate/acf/updaters/class-acf-term-field-updater.php`
+- modified `includes/cross-site-sync/server/class-sync-rest-api.php`, `class-sync-settings.php`, `class-data-importer.php`, `class-translation-service.php`
+- modified `includes/helpers.php`, `includes/auto-translate/api/class-gpt-api-handler.php`, `includes/class-settings.php`
+- modified `tests/Unit/CrossSiteSyncRestApiTest.php`, `tests/bootstrap/autoload.php`
+- deleted `includes/auto-translate/acf/fields/term/class-acf-term-field-processor.php`
+
+**Lý do:**
+- Áp toàn bộ fix từ docs/audit-phase-7-report.md: 1 fatal ACF, 1 mất data repeater, 1 wipe repeater term, REST auth bypass (fail closed theo key pinned), ownership check target_post_id/target_term_id, redact header RSA trong log, SSRF fail-closed opt-in cho đường cross-site sync, đồng bộ default model.
+
+**Trạng thái:** ⚠️ Còn việc — chưa commit. Còn #11 (parity entity-sync-policy cho term), #16 (xác nhận full mode ở class-core-auto-translate.php:131). Ngoài code: phải revoke API key lộ ở commit a816214 và điền `plgt_sync_web_a_public_key` trên Web B trước khi deploy.
+
+**Branch:** `main`
+
+## [2026-08-27 14:30] — Audit Phase 7: quét bug toàn project
+
+**Thay đổi:**
+- created `docs/audit-phase-7-report.md`
+- modified `docs/vault/project-snapshot.md`, `docs/vault/changelog.md`
+
+**Lý do:**
+- Rà soát toàn bộ 137 file PHP bằng 5 agent song song (validation, security, ACF, core flow, cross-site sync), mọi finding được verify thủ công. Ghi lại 15 bug + 1 mục cần xác nhận chủ ý, kèm thứ tự xử lý.
+
+**Trạng thái:** ⚠️ Còn việc — mới báo cáo, chưa sửa code. Ưu tiên: revoke API key lộ trên GitHub, fix fatal `class-post-translation-handler.php:545`, fix mất data `class-post-repeater-updater.php:241`.
+
+**Branch:** `main`
+
+## [2026-08-27 14:14] — Viết lại CLAUDE.md (/init)
+
+**Thay đổi:**
+- Modified `CLAUDE.md`
+- Modified `docs/vault/project-snapshot.md`
+- Modified `docs/vault/changelog.md`
+
+**Lý do:**
+- CLAUDE.md cũ chỉ liệt kê đường dẫn; bổ sung lệnh test/analyse thật (`composer test:wp`, `phpunit-wp.xml.dist`, `--filter`), quy tắc classmap autoload bắt buộc, luồng dịch qua `pll_save_post`/`created_term`, guard re-entrancy ACF, và lý do `permission_callback => __return_true` ở REST sync.
+
+**Git branch:** main
+
+**Trạng thái:** ✅ Hoàn thành
+
+
 ## [2026-08-24 11:07] — Fix fatal error trên front-end (PLGT_Public::enqueue_assets)
 
 **Thay đổi:**

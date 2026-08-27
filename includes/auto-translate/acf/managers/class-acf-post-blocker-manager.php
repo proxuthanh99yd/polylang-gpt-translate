@@ -44,6 +44,7 @@ class PLGT_ACF_Post_Blocker_Manager
         self::$is_translating = false;
         self::$current_original_lang = null;
         self::$current_target_post_id = null;
+        self::unregister_acf_blocker();
         self::unregister_post_meta_blocker();
     }
 
@@ -97,6 +98,20 @@ class PLGT_ACF_Post_Blocker_Manager
         add_filter('acf/update_value', [self::class, 'block_source_post_updates'], 1, 4);
         self::$blocker_registered = true;
         PLGT_Logger::acf_post('Registered global ACF update blocker for post writes', [], 'info');
+    }
+
+    /**
+     * Unregister ACF update_value blocker.
+     */
+    private static function unregister_acf_blocker(): void
+    {
+        if (!self::$blocker_registered) {
+            return;
+        }
+
+        remove_filter('acf/update_value', [self::class, 'block_source_post_updates'], 1);
+        self::$blocker_registered = false;
+        PLGT_Logger::acf_post('Unregistered global ACF update blocker after translation run', [], 'info');
     }
 
     /**

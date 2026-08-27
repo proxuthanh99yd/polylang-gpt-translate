@@ -47,6 +47,29 @@ if (!class_exists('PLGT_Ajax_Base')) {
             return class_exists('ACF') && function_exists('get_field_objects');
         }
 
+        protected function require_capability($capability, ...$args)
+        {
+            if (!current_user_can($capability, ...$args)) {
+                wp_send_json_error(['msg' => __('Permission denied.', 'polylang-gpt-translate')]);
+                return false;
+            }
+            return true;
+        }
+
+        protected function require_term_capability($term_id)
+        {
+            $term = get_term($term_id);
+            if (!$term || is_wp_error($term)) {
+                wp_send_json_error(['msg' => __('Invalid term.', 'polylang-gpt-translate')]);
+                return false;
+            }
+
+            $taxonomy = get_taxonomy($term->taxonomy);
+            $capability = $taxonomy && isset($taxonomy->cap->edit_terms) ? $taxonomy->cap->edit_terms : 'manage_categories';
+
+            return $this->require_capability($capability);
+        }
+
         /**
          * Send error response
          * 

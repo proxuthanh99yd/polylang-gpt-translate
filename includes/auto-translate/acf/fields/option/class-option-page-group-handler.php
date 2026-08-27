@@ -71,11 +71,11 @@ if (!class_exists('PLGT_ACF_Option_Page_Group_Handler')) {
                                 $nested_group_sub_value = $sub_value[$nested_group_sub_key];
 
                                 if (in_array($nested_group_sub_field['type'], ['text', 'textarea', 'wysiwyg', 'editor']) && is_string($nested_group_sub_value) && !empty($nested_group_sub_value)) {
-                                    $value_preview = strlen($nested_group_sub_value) > 100 ? substr($nested_group_sub_value, 0, 100) . '...' : $nested_group_sub_value;
                                     PLGT_Logger::option_page('Updating nested group sub field with translated value', [
                                         'sub_field_label' => $nested_group_sub_field['label'],
                                         'sub_field_type' => $nested_group_sub_field['type'],
-                                        'value_preview' => $value_preview,
+                                        'value_type' => gettype($nested_group_sub_value),
+                                        'value_length' => strlen($nested_group_sub_value),
                                         'option_slug' => $option_slug
                                     ], 'debug');
                                 }

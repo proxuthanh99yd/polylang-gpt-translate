@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<ruleset name="PLGT">
+    <description>Project-compatible PHPCS checks for legacy WordPress plugin code.</description>
+    <file>includes</file>
+    <exclude-pattern>*/logger-example.php</exclude-pattern>
+    <rule ref="Generic.PHP.Syntax"/>
+</ruleset>

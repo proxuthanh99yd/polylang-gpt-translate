@@ -128,9 +128,9 @@ class PLGT_Core_Auto_Translate
         
         $update_result = wp_update_post($update_data);
 
-        // Handle ACF fields translation - only update empty fields (same logic as Translate Sync button)
+        // Handle ACF fields translation - force full translation for newly created posts
         if (!is_wp_error($update_result)) {
-            PLGT_ACF_Integration::translate_acf_fields_for_post_only_empty($post_id, $original_id, $original_lang, $new_lang);
+            PLGT_ACF_Integration::translate_acf_fields_for_post($post_id, $original_id, $original_lang, $new_lang);
 
             // Log all ACF fields for all languages after translation
             PLGT_ACF_Integration::log_all_acf_fields_for_all_languages_post($post_id);
@@ -192,8 +192,9 @@ class PLGT_Core_Auto_Translate
         }
 
         // Clear cache
-        if (function_exists('wp_cache_flush')) {
-            wp_cache_flush();
+        if (function_exists('clean_post_cache')) {
+            clean_post_cache($post_id);
+            clean_post_cache($original_id);
         }
 
         // Redirect to clean URL to prevent duplicate creation on refresh
@@ -333,8 +334,9 @@ class PLGT_Core_Auto_Translate
             }
 
             // Clear cache
-            if (function_exists('wp_cache_flush')) {
-                wp_cache_flush();
+            if (function_exists('clean_term_cache')) {
+                clean_term_cache($term_id, $term->taxonomy);
+                clean_term_cache($original_id, $original_term->taxonomy);
             }
         }
 

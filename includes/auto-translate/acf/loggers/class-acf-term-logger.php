@@ -253,11 +253,11 @@ class PLGT_ACF_Term_Logger
 
                         // Log detailed value for repeater/group
                         if (in_array($field['type'], ['group', 'repeater', 'flexible_content', 'clone'])) {
-                            $formatted_value = self::format_field_value_for_log($value, $field['type']);
                             PLGT_Logger::acf_term('Detailed value for field', [
                                 'field_label' => $field['label'],
                                 'field_type' => $field['type'],
-                                'formatted_value' => $formatted_value,
+                                'value_summary' => $summary,
+                                'value_count' => is_array($value) ? count($value) : null,
                                 'translated_term_id' => $translated_term_id
                             ], 'debug');
                         }
@@ -274,19 +274,7 @@ class PLGT_ACF_Term_Logger
     private static function format_field_value_for_log($value, $field_type)
     {
         if ($field_type === 'repeater' && is_array($value)) {
-            // Use Collection to format repeater rows
-            return Collection::collect_repeater_rows($value)
-                ->map(function ($row, $row_index) {
-                    // Use Collection to format row data
-                    $formatted_row = Collection::collect($row)
-                        ->map(function ($item, $key) {
-                            return self::get_value_summary($item, gettype($item));
-                        })
-                        ->all();
-                    return "Row {$row_index}: " . print_r($formatted_row, true);
-                })
-                ->values()
-                ->all();
+            return 'repeater(' . count($value) . ')';
         }
 
         if ($field_type === 'group' && is_array($value)) {
@@ -316,7 +304,7 @@ class PLGT_ACF_Term_Logger
             return 'object(' . get_class($value) . ')';
         }
         if (is_string($value)) {
-            return 'string(' . strlen($value) . '): ' . substr($value, 0, 80);
+            return 'string(' . strlen($value) . ')';
         }
         if (is_numeric($value)) {
             return 'number(' . $value . ')';

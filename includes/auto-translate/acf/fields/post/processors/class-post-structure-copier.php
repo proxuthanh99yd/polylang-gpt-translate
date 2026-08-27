@@ -168,7 +168,7 @@ if (!class_exists('PLGT_ACF_Post_Structure_Copier')) {
                 }
             }
 
-            $summary = is_array($orig_val) ? 'array(' . count($orig_val) . ')' : substr((string)$orig_val, 0, 80);
+            $summary = is_array($orig_val) ? 'array(' . count($orig_val) . ')' : gettype($orig_val) . '(' . strlen((string)$orig_val) . ')';
             PLGT_Logger::acf_post('Copied simple field', [
                 'meta_name' => $meta_name,
                 'field_type' => $field_type,

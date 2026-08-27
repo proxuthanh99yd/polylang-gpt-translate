@@ -216,7 +216,6 @@ if (!class_exists('PLGT_ACF_Post_Logger_Impl')) {
                             $field_type = isset($field['type']) ? $field['type'] : 'unknown';
                             $field_value = get_field($field_key, $translated_post_id);
 
-                            $formatted_value = self::format_field_value_for_log($field_value, $field_type);
                             $value_summary = self::get_value_summary($field_value, $field_type);
 
                             PLGT_Logger::acf_post("--- Field: '{$field_label}' ({$field_type}, key={$field_key}) ---", [
@@ -232,10 +231,9 @@ if (!class_exists('PLGT_ACF_Post_Logger_Impl')) {
                             ], 'debug');
 
                             if (in_array($field_type, ['text', 'textarea', 'wysiwyg', 'editor']) && is_string($field_value) && !empty($field_value)) {
-                                $actual_value = strlen($field_value) > 200 ? substr($field_value, 0, 200) . '...' : $field_value;
-                                PLGT_Logger::acf_post('Actual value', [
+                                PLGT_Logger::acf_post('String field metadata', [
                                     'field_label' => $field_label,
-                                    'actual_value' => $actual_value,
+                                    'value_length' => strlen($field_value),
                                     'post_lang' => $post_lang
                                 ], 'debug');
                             }
@@ -243,7 +241,8 @@ if (!class_exists('PLGT_ACF_Post_Logger_Impl')) {
                             if (in_array($field_type, ['repeater', 'group', 'flexible_content', 'clone'])) {
                                 PLGT_Logger::acf_post('Detailed value', [
                                     'field_label' => $field_label,
-                                    'formatted_value' => $formatted_value,
+                                    'value_summary' => $value_summary,
+                                    'value_count' => is_array($field_value) ? count($field_value) : null,
                                     'post_lang' => $post_lang
                                 ], 'debug');
 
@@ -288,24 +287,9 @@ if (!class_exists('PLGT_ACF_Post_Logger_Impl')) {
                                                             if (!is_array($row)) {
                                                                 return;
                                                             }
-                                                            // Use Collection to format row data
-                                                            $row_summary = Collection::collect($row)
-                                                                ->take(5)
-                                                                ->map(function ($r_val, $r_key) {
-                                                                    if (is_string($r_val)) {
-                                                                        return $r_key . '=' . (strlen($r_val) > 100 ? substr($r_val, 0, 100) . '...' : $r_val);
-                                                                    }
-                                                                    if (is_array($r_val)) {
-                                                                        return $r_key . '=array(' . count($r_val) . ')';
-                                                                    }
-                                                                    return $r_key . '=' . (string)$r_val;
-                                                                })
-                                                                ->values()
-                                                                ->all();
-                                                            $has_more = count($row) > 5;
                                                             PLGT_Logger::acf_post("Repeater row {$row_idx}", [
                                                                 'row_idx' => $row_idx,
-                                                                'row_summary' => implode(', ', $row_summary) . ($has_more ? '...' : ''),
+                                                                'row_columns_count' => count($row),
                                                                 'sub_label' => $sub_label,
                                                                 'post_lang' => $post_lang
                                                             ], 'debug');
@@ -325,11 +309,10 @@ if (!class_exists('PLGT_ACF_Post_Logger_Impl')) {
                                                 }
 
                                                 if (in_array($sub_type, ['text', 'textarea', 'wysiwyg', 'editor']) && is_string($sub_value) && !empty($sub_value)) {
-                                                    $sub_value_preview = strlen($sub_value) > 150 ? substr($sub_value, 0, 150) . '...' : $sub_value;
                                                     PLGT_Logger::acf_post("Sub field '{$sub_label}' ({$sub_type})", [
                                                         'sub_label' => $sub_label,
                                                         'sub_type' => $sub_type,
-                                                        'value_preview' => $sub_value_preview,
+                                                        'value_length' => strlen($sub_value),
                                                         'field_label' => $field_label,
                                                         'post_lang' => $post_lang
                                                     ], 'debug');
@@ -356,50 +339,11 @@ if (!class_exists('PLGT_ACF_Post_Logger_Impl')) {
             if (is_array($value)) {
                 // RULE 2: Use early returns instead of elseif chain
                 if ($field_type === 'repeater') {
-                    // Use Collection to format repeater rows
-                    $rows = Collection::collect_repeater_rows($value)
-                        ->take(3)
-                        ->map(function ($row, $row_index) {
-                            if (!is_array($row)) {
-                                return null;
-                            }
-                            // Use Collection to format row data
-                            $row_data = Collection::collect($row)
-                                ->map(function ($val, $key) {
-                                    if (is_array($val)) {
-                                        return 'array(' . count($val) . ' items)';
-                                    }
-                                    if (is_object($val)) {
-                                        return 'object(' . get_class($val) . ')';
-                                    }
-                                    return is_string($val) && strlen($val) > 50 ? substr($val, 0, 50) . '...' : $val;
-                                })
-                                ->all();
-                            return "row_{$row_index}=" . json_encode($row_data, JSON_UNESCAPED_UNICODE);
-                        })
-                        ->filter(function ($row_str) {
-                            return $row_str !== null;
-                        })
-                        ->values()
-                        ->all();
-                    $has_more = count($value) > 3;
-                    return 'repeater(' . count($value) . ' rows): ' . implode(', ', $rows) . ($has_more ? '...' : '');
+                    return 'repeater(' . count($value) . ' rows)';
                 }
 
                 if ($field_type === 'group') {
-                    // Use Collection to format group data
-                    $group_data = Collection::collect($value)
-                        ->map(function ($val, $key) {
-                            if (is_array($val)) {
-                                return 'array(' . count($val) . ' items)';
-                            }
-                            if (is_object($val)) {
-                                return 'object(' . get_class($val) . ')';
-                            }
-                            return is_string($val) && strlen($val) > 50 ? substr($val, 0, 50) . '...' : $val;
-                        })
-                        ->all();
-                    return 'group: ' . json_encode($group_data, JSON_UNESCAPED_UNICODE);
+                    return 'group(' . count($value) . ' sub fields)';
                 }
 
                 return 'array(' . count($value) . ' items)';
@@ -412,7 +356,7 @@ if (!class_exists('PLGT_ACF_Post_Logger_Impl')) {
                 return 'object(' . get_class($value) . ')';
             }
 
-            return is_string($value) && strlen($value) > 100 ? substr($value, 0, 100) . '...' : $value;
+            return is_string($value) ? 'string(' . strlen($value) . ')' : gettype($value);
         }
 
         /**

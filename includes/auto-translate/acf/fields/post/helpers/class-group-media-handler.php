@@ -239,7 +239,11 @@ class Group_Media_Handler
      */
     private static function download_and_create_attachment($url, $post_id)
     {
-        if (empty($url) || !filter_var($url, FILTER_VALIDATE_URL)) {
+        $url = \plgt_is_safe_remote_media_url($url);
+        if (!$url) {
+            PLGT_Logger::acf_post('Blocked unsafe group media URL', [
+                'post_id' => $post_id
+            ], 'warning');
             return false;
         }
 

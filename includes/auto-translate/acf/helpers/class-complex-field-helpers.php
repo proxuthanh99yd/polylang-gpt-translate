@@ -68,20 +68,34 @@ if (!class_exists('PLGT\AutoTranslate\ACF\Helpers\Complex_Field_Helpers')) {
 
             // Handle repeater field with recursive translation
             if ($field['type'] === 'repeater' && is_array($value)) {
+                $value = ACF_Batch_Translation_Helper::translate_batchable_fields($value, $field, $from_lang, $to_lang);
                 return self::translate_repeater_field($value, $field, $from_lang, $to_lang, $depth, $translate_field_by_type, $get_value_summary_for_log);
             }
 
             // Handle group field with recursive translation
             if ($field['type'] === 'group' && is_array($value)) {
+                $value = ACF_Batch_Translation_Helper::translate_batchable_fields($value, $field, $from_lang, $to_lang);
                 return self::translate_group_field($value, $field, $from_lang, $to_lang, $depth, $translate_field_by_type);
             }
 
             // Handle flexible_content field with recursive translation
             if ($field['type'] === 'flexible_content' && is_array($value)) {
+                $value = ACF_Batch_Translation_Helper::translate_batchable_fields($value, $field, $from_lang, $to_lang);
                 return self::translate_flexible_content_field($value, $field, $from_lang, $to_lang, $depth, $translate_field_by_type);
             }
 
             return $value;
+        }
+
+        private static function is_batchable_text_field($field, $value)
+        {
+            $type = $field['type'] ?? '';
+            $state = $field['translations'] ?? '';
+
+            return in_array($type, ['text', 'textarea'], true)
+                && in_array($state, ['translate', 'translate_once'], true)
+                && is_string($value)
+                && trim($value) !== '';
         }
 
         /**
@@ -200,6 +214,10 @@ if (!class_exists('PLGT\AutoTranslate\ACF\Helpers\Complex_Field_Helpers')) {
                                                        ($is_cross_site_sync && in_array($sub_field['type'], ['image', 'file', 'gallery']));
 
                                 if ($should_process_field) {
+                                    if (self::is_batchable_text_field($sub_field, $translated_row[$k])) {
+                                        return;
+                                    }
+
                                     if ($translate_field_by_type) {
                                         $translated_row[$k] = call_user_func($translate_field_by_type, $translated_row[$k], $sub_field, $from_lang, $to_lang, $depth + 1);
                                     } else {
@@ -274,6 +292,10 @@ if (!class_exists('PLGT\AutoTranslate\ACF\Helpers\Complex_Field_Helpers')) {
                             'sub_field_type' => $sub_field['type'],
                             'sub_field_pll_state' => $sub_field_pll_state
                         ], 'debug');
+                        if (self::is_batchable_text_field($sub_field, $translated_group[$k])) {
+                            return;
+                        }
+
                         if ($translate_field_by_type) {
                             $translated_group[$k] = call_user_func($translate_field_by_type, $translated_group[$k], $sub_field, $from_lang, $to_lang, $depth + 1);
                         } else {
@@ -385,6 +407,10 @@ if (!class_exists('PLGT\AutoTranslate\ACF\Helpers\Complex_Field_Helpers')) {
                                     'layout_name' => $layout_name,
                                     'sub_field_pll_state' => $sub_field_pll_state
                                 ], 'debug');
+                                if (self::is_batchable_text_field($sub_field, $translated_row[$k])) {
+                                    return;
+                                }
+
                                 // Recursively translate - this will handle nested groups/repeaters/flexible_content
                                 if ($translate_field_by_type) {
                                     $translated_row[$k] = call_user_func($translate_field_by_type, $translated_row[$k], $sub_field, $from_lang, $to_lang, $depth + 1);

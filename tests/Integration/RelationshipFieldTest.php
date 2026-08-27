@@ -110,4 +110,36 @@ class RelationshipFieldTest extends TestCase
         $result = PLGT_ACF_Field_Helpers::link_relationship_field('', $field, 'vi');
         $this->assertEquals('', $result);
     }
+
+    public function testConvertRelationshipToIdFormatExtractsIdsFromMixedArray()
+    {
+        $field = ['type' => 'relationship', 'return_format' => 'id'];
+        $post_object = (object) ['ID' => 321];
+
+        $result = \PLGT\AutoTranslate\ACF\Helpers\Relationship_Helpers::convert_relationship_to_id_format(
+            [$post_object, '654', (object) ['post_title' => 'ignored'], 'not-numeric'],
+            $field
+        );
+
+        $this->assertSame([321, '654'], $result);
+    }
+
+    public function testConvertRelationshipToIdFormatKeepsObjectReturnFormat()
+    {
+        $field = ['type' => 'relationship', 'return_format' => 'object'];
+        $post_object = (object) ['ID' => 321];
+
+        $result = \PLGT\AutoTranslate\ACF\Helpers\Relationship_Helpers::convert_relationship_to_id_format($post_object, $field);
+
+        $this->assertSame($post_object, $result);
+    }
+
+    public function testConvertOriginalRelationshipToIdFormatHandlesObjectAndScalar()
+    {
+        $field = ['type' => 'relationship', 'return_format' => 'id'];
+        $post_object = (object) ['ID' => 987];
+
+        $this->assertSame(987, \PLGT\AutoTranslate\ACF\Helpers\Relationship_Helpers::convert_original_relationship_to_id_format($post_object, $field));
+        $this->assertSame('123', \PLGT\AutoTranslate\ACF\Helpers\Relationship_Helpers::convert_original_relationship_to_id_format('123', $field));
+    }
 }

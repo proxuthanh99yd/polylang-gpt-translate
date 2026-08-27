@@ -16,6 +16,9 @@ if (!class_exists('PLGT_Ajax_Translate_Handler')) {
         public function handle_translate()
         {
             check_ajax_referer('plgt_translate', 'nonce');
+            if (!$this->require_capability('manage_options')) {
+                return;
+            }
 
             $text = sanitize_text_field($_POST['text'] ?? '');
             $from_lang = sanitize_text_field($_POST['from_lang'] ?? 'vi');
@@ -50,6 +53,9 @@ if (!class_exists('PLGT_Ajax_Translate_Handler')) {
         public function handle_translate_html()
         {
             check_ajax_referer('plgt_translate_html', 'nonce');
+            if (!$this->require_capability('manage_options')) {
+                return;
+            }
 
             $html_content = wp_kses_post($_POST['html_content'] ?? '');
             $from_lang = sanitize_text_field($_POST['from_lang'] ?? 'vi');
@@ -84,6 +90,9 @@ if (!class_exists('PLGT_Ajax_Translate_Handler')) {
         public function handle_translate_acf_field()
         {
             check_ajax_referer('plgt_translate_acf_field', 'nonce');
+            if (!$this->require_capability('manage_options')) {
+                return;
+            }
 
             $field_value = wp_kses_post($_POST['field_value'] ?? '');
             $field_type = sanitize_text_field($_POST['field_type'] ?? 'text');
@@ -142,6 +151,10 @@ if (!class_exists('PLGT_Ajax_Translate_Handler')) {
                 return;
             }
 
+            if (!$this->require_capability('edit_post', $post_id) || !$this->require_capability('edit_post', $original_id)) {
+                return;
+            }
+
             if (!$this->validate_languages($from_lang, $to_lang)) {
                 return;
             }
@@ -179,6 +192,10 @@ if (!class_exists('PLGT_Ajax_Translate_Handler')) {
                 return;
             }
 
+            if (!$this->require_term_capability($term_id) || !$this->require_term_capability($original_id)) {
+                return;
+            }
+
             if (!$this->validate_languages($from_lang, $to_lang)) {
                 return;
             }
@@ -211,6 +228,10 @@ if (!class_exists('PLGT_Ajax_Translate_Handler')) {
 
             if (!$term_id || empty($target_lang)) {
                 $this->send_error('Missing term ID or target language');
+                return;
+            }
+
+            if (!$this->require_term_capability($term_id)) {
                 return;
             }
 
@@ -282,8 +303,8 @@ if (!class_exists('PLGT_Ajax_Translate_Handler')) {
             }
 
             // Clear cache
-            if (function_exists('wp_cache_flush')) {
-                wp_cache_flush();
+            if (function_exists('clean_term_cache')) {
+                clean_term_cache($new_term_id, $original_term->taxonomy);
             }
 
             // Get edit link for new term

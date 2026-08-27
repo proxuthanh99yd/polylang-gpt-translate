@@ -92,15 +92,10 @@ if (!class_exists('PLGT_Yoast_Post_Handler')) {
                 return;
             }
 
-            // Log all original SEO fields using Collection
-            $fields_preview = Collection::collect($original_fields)
-                ->map(function ($field_value, $field_key) {
-                    return is_string($field_value) ? (strlen($field_value) > 100 ? substr($field_value, 0, 100) . '...' : $field_value) : $field_value;
-                })
-                ->all();
             PLGT_Logger::general('Original post SEO fields', [
                 'original_id' => $original_id,
-                'fields' => $fields_preview
+                'fields_count' => count($original_fields),
+                'field_keys' => array_keys($original_fields)
             ], 'debug');
 
             // Get translation settings
@@ -279,13 +274,13 @@ if (!class_exists('PLGT_Yoast_Post_Handler')) {
          */
         private static function log_translation($meta_key, $post_id, $value, $translated_value)
         {
-            $value_preview = is_string($value) ? (strlen($value) > 50 ? substr($value, 0, 50) . '...' : $value) : $value;
-            $translated_preview = is_string($translated_value) ? (strlen($translated_value) > 50 ? substr($translated_value, 0, 50) . '...' : $translated_value) : $translated_value;
             PLGT_Logger::general('Translated Yoast field', [
                 'meta_key' => $meta_key,
                 'post_id' => $post_id,
-                'original_preview' => $value_preview,
-                'translated_preview' => $translated_preview
+                'original_value_type' => gettype($value),
+                'original_value_length' => is_string($value) ? strlen($value) : null,
+                'translated_value_type' => gettype($translated_value),
+                'translated_value_length' => is_string($translated_value) ? strlen($translated_value) : null
             ], 'info');
         }
 
@@ -294,11 +289,11 @@ if (!class_exists('PLGT_Yoast_Post_Handler')) {
          */
         private static function log_copy($meta_key, $post_id, $value)
         {
-            $value_preview = is_string($value) ? (strlen($value) > 50 ? substr($value, 0, 50) . '...' : $value) : $value;
             PLGT_Logger::general('Copied Yoast field', [
                 'meta_key' => $meta_key,
                 'post_id' => $post_id,
-                'value_preview' => $value_preview
+                'value_type' => gettype($value),
+                'value_length' => is_string($value) ? strlen($value) : null
             ], 'info');
         }
 
@@ -308,15 +303,10 @@ if (!class_exists('PLGT_Yoast_Post_Handler')) {
         private static function log_final_state($post_id)
         {
             $final_fields = self::get_yoast_post_fields($post_id, true);
-            $fields_preview = !empty($final_fields) ? Collection::collect($final_fields)
-                ->map(function ($field_value) {
-                    return is_string($field_value) ? (strlen($field_value) > 100 ? substr($field_value, 0, 100) . '...' : $field_value) : $field_value;
-                })
-                ->all() : [];
             PLGT_Logger::general('Final state', [
                 'post_id' => $post_id,
                 'fields_count' => count($final_fields),
-                'fields' => $fields_preview
+                'field_keys' => array_keys($final_fields)
             ], 'debug');
         }
     }

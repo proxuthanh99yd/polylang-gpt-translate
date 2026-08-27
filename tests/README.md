@@ -7,8 +7,9 @@ This directory contains test suites for the Polylang GPT Translate plugin.
 ```
 tests/
 ├── Unit/              # Unit tests for individual classes
-├── Integration/       # Integration tests for features
-├── bootstrap/         # Bootstrap files for test environment
+├── Integration/       # Lightweight integration tests using bootstrap mocks
+├── WPIntegration/     # WordPress runtime integration tests
+├── bootstrap/         # Bootstrap files for test environments
 └── README.md          # This file
 ```
 
@@ -30,12 +31,20 @@ vendor/bin/phpunit --testsuite Unit
 vendor/bin/phpunit --testsuite Integration
 ```
 
-4. Run specific test file:
+4. Run WordPress runtime integration tests:
+```bash
+bash bin/install-wp-tests.sh <db-name> <db-user> <db-auth> <db-host> latest
+WP_TESTS_DIR=/tmp/wordpress-tests-lib vendor/bin/phpunit -c phpunit-wp.xml.dist
+```
+
+These tests use real WordPress test bootstrap and are intentionally separate from default `composer test`.
+
+5. Run specific test file:
 ```bash
 vendor/bin/phpunit tests/Unit/LoggerTest.php
 ```
 
-5. Run with coverage:
+6. Run with coverage:
 ```bash
 vendor/bin/phpunit --coverage-html coverage/
 ```
@@ -48,9 +57,13 @@ vendor/bin/phpunit --coverage-html coverage/
 - More unit tests to be added...
 
 ### Integration Tests (`tests/Integration/`)
-- Integration tests for ACF handlers (Post, Term, Option Page)
-- Integration tests for translation workflows
-- More integration tests to be added...
+- Lightweight integration tests for ACF handlers (Post, Term, Option Page)
+- Lightweight tests for translation workflows with local mocks/skips where WordPress runtime is unavailable
+
+### WordPress Integration Tests (`tests/WPIntegration/`)
+- Runtime tests using WordPress PHPUnit bootstrap and real WP options/posts/REST APIs
+- Covers REST route/auth behavior, Yoast term option merge, GPT HTTP API seams, and Polylang relationship linking when Polylang is active
+- Requires `WP_TESTS_DIR` and a local WordPress test database
 
 ## Writing Tests
 

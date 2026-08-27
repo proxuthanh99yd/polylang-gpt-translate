@@ -105,22 +105,23 @@ if (!class_exists('PLGT_ACF_Option_Page_Field_Processor')) {
                             update_field($field_key, $translated_value, $target_option_slug);
                         }
                         
-                        $value_preview = is_string($field_value) ? (strlen($field_value) > 50 ? substr($field_value, 0, 50) . '...' : $field_value) : gettype($field_value);
                         if ($translated_value !== $field_value) {
-                            $translated_preview = is_string($translated_value) ? (strlen($translated_value) > 50 ? substr($translated_value, 0, 50) . '...' : $translated_value) : gettype($translated_value);
                             PLGT_Logger::option_page('Translated field', [
                                 'field_name' => $field_name,
                                 'field_type' => $field_type,
                                 'target_option_slug' => $target_option_slug,
-                                'value_preview' => $value_preview,
-                                'translated_preview' => $translated_preview
+                                'value_type' => gettype($field_value),
+                                'value_length' => is_string($field_value) ? strlen($field_value) : null,
+                                'translated_value_type' => gettype($translated_value),
+                                'translated_value_length' => is_string($translated_value) ? strlen($translated_value) : null
                             ], 'info');
                         } else {
                             PLGT_Logger::option_page('Copied field', [
                                 'field_name' => $field_name,
                                 'field_type' => $field_type,
                                 'target_option_slug' => $target_option_slug,
-                                'value_preview' => $value_preview
+                                'value_type' => gettype($field_value),
+                                'value_length' => is_string($field_value) ? strlen($field_value) : null
                             ], 'info');
                         }
                     }

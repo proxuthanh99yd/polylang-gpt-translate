@@ -256,13 +256,13 @@ if (!class_exists('PLGT_Yoast_Term_Handler')) {
             // Save back to option
             $result = update_option('wpseo_taxonomy_meta', $taxonomy_meta);
             
-            $value_preview = is_string($value) ? (strlen($value) > 50 ? substr($value, 0, 50) . '...' : $value) : $value;
             $action = ($old_value === null) ? 'Created' : 'Updated';
             PLGT_Logger::general("{$action} wpseo_taxonomy_meta field", [
                 'taxonomy' => $taxonomy,
                 'term_id' => $term_id,
                 'field_key' => $field_key,
-                'value_preview' => $value_preview,
+                'value_type' => gettype($value),
+                'value_length' => is_string($value) ? strlen($value) : null,
                 'update_result' => $result ? 'success' : 'no change'
             ], 'debug');
         }
@@ -317,13 +317,13 @@ if (!class_exists('PLGT_Yoast_Term_Handler')) {
          */
         private static function log_translation($field_key, $term_id, $value, $translated_value)
         {
-            $value_preview = is_string($value) ? (strlen($value) > 50 ? substr($value, 0, 50) . '...' : $value) : $value;
-            $translated_preview = is_string($translated_value) ? (strlen($translated_value) > 50 ? substr($translated_value, 0, 50) . '...' : $translated_value) : $translated_value;
             PLGT_Logger::general('Translated Yoast field', [
                 'field_key' => $field_key,
                 'term_id' => $term_id,
-                'original_preview' => $value_preview,
-                'translated_preview' => $translated_preview
+                'original_value_type' => gettype($value),
+                'original_value_length' => is_string($value) ? strlen($value) : null,
+                'translated_value_type' => gettype($translated_value),
+                'translated_value_length' => is_string($translated_value) ? strlen($translated_value) : null
             ], 'info');
         }
 
@@ -332,11 +332,11 @@ if (!class_exists('PLGT_Yoast_Term_Handler')) {
          */
         private static function log_copy($field_key, $term_id, $value)
         {
-            $value_preview = is_string($value) ? (strlen($value) > 50 ? substr($value, 0, 50) . '...' : $value) : $value;
             PLGT_Logger::general('Copied Yoast field', [
                 'field_key' => $field_key,
                 'term_id' => $term_id,
-                'value_preview' => $value_preview
+                'value_type' => gettype($value),
+                'value_length' => is_string($value) ? strlen($value) : null
             ], 'info');
         }
 
@@ -349,9 +349,7 @@ if (!class_exists('PLGT_Yoast_Term_Handler')) {
             PLGT_Logger::general('Final state', [
                 'term_id' => $term_id,
                 'fields_count' => count($final_fields),
-                'fields' => array_map(function ($field_value) {
-                    return is_string($field_value) ? (strlen($field_value) > 100 ? substr($field_value, 0, 100) . '...' : $field_value) : $field_value;
-                }, $final_fields)
+                'field_keys' => array_keys($final_fields)
             ], 'debug');
         }
     }

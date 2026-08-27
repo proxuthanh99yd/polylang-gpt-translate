@@ -45,10 +45,10 @@ class Group_Relationship_Handler
             PLGT_Logger::acf_post('DEBUG: Original value from get_post_meta', [
                 'sub_field_key' => $sub_field_key,
                 'original_id' => $original_id,
-                'sub_original_value' => $sub_original_value,
                 'sub_original_value_type' => gettype($sub_original_value),
-                'get_post_meta_raw_result' => get_post_meta($original_id, $sub_field_key, true),
-                'all_meta_for_original' => array_column(get_post_meta($original_id), 0)
+                'sub_original_value_count' => is_array($sub_original_value) ? count($sub_original_value) : null,
+                'get_post_meta_result_type' => gettype(get_post_meta($original_id, $sub_field_key, true)),
+                'all_meta_for_original_count' => count(get_post_meta($original_id))
             ], 'debug');
 
             if (empty($sub_original_value) && function_exists('get_field')) {
@@ -56,8 +56,8 @@ class Group_Relationship_Handler
                 PLGT_Logger::acf_post('DEBUG: Original value from get_field (fallback)', [
                     'sub_field_key' => $sub_field_key,
                     'original_id' => $original_id,
-                    'sub_original_value' => $sub_original_value,
-                    'sub_original_value_type' => gettype($sub_original_value)
+                    'sub_original_value_type' => gettype($sub_original_value),
+                    'sub_original_value_count' => is_array($sub_original_value) ? count($sub_original_value) : null
                 ], 'debug');
             }
         }
@@ -69,7 +69,8 @@ class Group_Relationship_Handler
             'sub_field_type' => $sub_field['type'],
             'original_lang' => $original_lang,
             'new_lang' => $new_lang,
-            'sub_original_value' => $sub_original_value,
+            'sub_original_value_type' => gettype($sub_original_value),
+            'sub_original_value_count' => is_array($sub_original_value) ? count($sub_original_value) : null,
             'sub_original_value_empty' => empty($sub_original_value)
         ], 'debug');
 
@@ -89,7 +90,8 @@ class Group_Relationship_Handler
                 if (!empty($sub_original_value)) {
                     PLGT_Logger::acf_post('DEBUG: About to call link_relationship_field', [
                         'sub_field_label' => $sub_field_label,
-                        'sub_original_value' => $sub_original_value,
+                        'sub_original_value_type' => gettype($sub_original_value),
+                        'sub_original_value_count' => is_array($sub_original_value) ? count($sub_original_value) : null,
                         'target_lang' => $new_lang
                     ], 'debug');
                     PLGT_Logger::acf_post('Attempting to link relationship sub field from original post', [
@@ -102,13 +104,13 @@ class Group_Relationship_Handler
                     $linked_value = \PLGT_ACF_Field_Helpers::link_relationship_field($sub_original_value, $sub_field, $new_lang);
                     PLGT_Logger::acf_post('DEBUG: After calling link_relationship_field', [
                         'sub_field_label' => $sub_field_label,
-                        'linked_value' => $linked_value,
-                        'linked_value_type' => gettype($linked_value)
+                        'linked_value_type' => gettype($linked_value),
+                        'linked_value_count' => is_array($linked_value) ? count($linked_value) : null
                     ], 'debug');
                     PLGT_Logger::acf_post('DEBUG: link_relationship_field returned', [
                         'sub_field_label' => $sub_field_label,
-                        'linked_value' => $linked_value,
                         'linked_value_type' => gettype($linked_value),
+                        'linked_value_count' => is_array($linked_value) ? count($linked_value) : null,
                         'original_value_type' => gettype($sub_original_value)
                     ], 'debug');
                     if ($linked_value !== null) {
@@ -175,9 +177,9 @@ class Group_Relationship_Handler
 
         PLGT_Logger::acf_post('Updating relationship/taxonomy sub field', [
             'sub_field_label' => $sub_field_label,
-            'value' => \PLGT_ACF_Field_Helpers::format_value_for_log($final_sub_value),
-            'final_sub_value' => $final_sub_value,
+            'saving_value' => \PLGT_ACF_Field_Helpers::format_value_for_log($final_sub_value),
             'final_sub_value_type' => gettype($final_sub_value),
+            'final_sub_value_count' => is_array($final_sub_value) ? count($final_sub_value) : null,
             'post_id' => $post_id,
             'sub_field_object' => $sub_field_object ? 'valid' : 'null/false',
             'sub_field_key' => $sub_field['key']
@@ -189,7 +191,8 @@ class Group_Relationship_Handler
             PLGT_Logger::acf_post('Updating relationship sub-field directly for ACF meta structure', [
                 'sub_field_label' => $sub_field_label,
                 'sub_field_key' => $sub_field_key,
-                'final_sub_value' => $final_sub_value,
+                'final_sub_value_type' => gettype($final_sub_value),
+                'final_sub_value_count' => is_array($final_sub_value) ? count($final_sub_value) : null,
                 'post_id' => $post_id
             ], 'debug');
 
@@ -264,8 +267,8 @@ class Group_Relationship_Handler
                     PLGT_Logger::acf_post('DEBUG: link_relationship_field returned for repeater row', [
                         'row_sub_field_label' => $row_sub_field_label,
                         'row_index' => $row_index,
-                        'linked_value' => $linked_value,
                         'linked_value_type' => gettype($linked_value),
+                        'linked_value_count' => is_array($linked_value) ? count($linked_value) : null,
                         'original_value_type' => gettype($original_row_sub_value)
                     ], 'debug');
                     if ($linked_value !== null) {

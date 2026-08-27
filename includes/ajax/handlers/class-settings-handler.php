@@ -40,6 +40,9 @@ if (!class_exists('PLGT_Ajax_Settings_Handler')) {
         public function handle_check_api_status()
         {
             check_ajax_referer('plgt_check_api_status', 'nonce');
+            if (!$this->require_capability('manage_options')) {
+                return;
+            }
 
             $api_key = get_option('plgt_openai_api_key', '');
 

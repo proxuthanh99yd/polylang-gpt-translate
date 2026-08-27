@@ -79,7 +79,9 @@ class PLGT_RankMath_Integration
             'rank_math_facebook_title',
             'rank_math_facebook_description',
             'rank_math_twitter_title',
-            'rank_math_twitter_description'
+            'rank_math_twitter_description',
+            'rank_math_facebook_image',
+            'rank_math_twitter_image'
         ];
 
         // Use Collection to collect fields
@@ -155,8 +157,10 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Translated field for post', [
                     'meta_key' => $meta_key,
                     'post_id' => $post_id,
-                    'original_value' => $value,
-                    'translated_value' => $translated_value,
+                    'original_value_type' => gettype($value),
+                    'original_value_length' => is_string($value) ? strlen($value) : null,
+                    'translated_value_type' => gettype($translated_value),
+                    'translated_value_length' => is_string($translated_value) ? strlen($translated_value) : null,
                     'original_lang' => $original_lang,
                     'new_lang' => $new_lang
                 ], 'info');
@@ -174,7 +178,8 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Copied field for post', [
                     'meta_key' => $meta_key,
                     'post_id' => $post_id,
-                    'value' => $value
+                    'value_type' => gettype($value),
+                    'value_length' => is_string($value) ? strlen($value) : null
                 ], 'info');
             });
     }
@@ -240,8 +245,10 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Translated field for post', [
                     'meta_key' => $meta_key,
                     'post_id' => $post_id,
-                    'original_value' => $value,
-                    'translated_value' => $translated_value,
+                    'original_value_type' => gettype($value),
+                    'original_value_length' => is_string($value) ? strlen($value) : null,
+                    'translated_value_type' => gettype($translated_value),
+                    'translated_value_length' => is_string($translated_value) ? strlen($translated_value) : null,
                     'original_lang' => $original_lang,
                     'new_lang' => $new_lang
                 ], 'info');
@@ -259,7 +266,8 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Copied field for post', [
                     'meta_key' => $meta_key,
                     'post_id' => $post_id,
-                    'value' => $value
+                    'value_type' => gettype($value),
+                    'value_length' => is_string($value) ? strlen($value) : null
                 ], 'info');
             });
     }
@@ -303,7 +311,9 @@ class PLGT_RankMath_Integration
         // Fields that should be copied as-is (not translated)
         $copy_fields = [
             'rank_math_robots',
-            'rank_math_canonical_url'
+            'rank_math_canonical_url',
+            'rank_math_facebook_image',
+            'rank_math_twitter_image'
         ];
 
         // Use Collection to process fields
@@ -319,8 +329,10 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Translated field for term', [
                     'meta_key' => $meta_key,
                     'term_id' => $term_id,
-                    'original_value' => $value,
-                    'translated_value' => $translated_value,
+                    'original_value_type' => gettype($value),
+                    'original_value_length' => is_string($value) ? strlen($value) : null,
+                    'translated_value_type' => gettype($translated_value),
+                    'translated_value_length' => is_string($translated_value) ? strlen($translated_value) : null,
                     'original_lang' => $original_lang,
                     'new_lang' => $new_lang
                 ], 'info');
@@ -337,7 +349,8 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Copied field for term', [
                     'meta_key' => $meta_key,
                     'term_id' => $term_id,
-                    'value' => $value
+                    'value_type' => gettype($value),
+                    'value_length' => is_string($value) ? strlen($value) : null
                 ], 'info');
             });
     }
@@ -402,8 +415,10 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Translated field for term', [
                     'meta_key' => $meta_key,
                     'term_id' => $term_id,
-                    'original_value' => $value,
-                    'translated_value' => $translated_value,
+                    'original_value_type' => gettype($value),
+                    'original_value_length' => is_string($value) ? strlen($value) : null,
+                    'translated_value_type' => gettype($translated_value),
+                    'translated_value_length' => is_string($translated_value) ? strlen($translated_value) : null,
                     'original_lang' => $original_lang,
                     'new_lang' => $new_lang
                 ], 'info');
@@ -421,7 +436,8 @@ class PLGT_RankMath_Integration
                 PLGT_Logger::general('RankMath: Copied field for term', [
                     'meta_key' => $meta_key,
                     'term_id' => $term_id,
-                    'value' => $value
+                    'value_type' => gettype($value),
+                    'value_length' => is_string($value) ? strlen($value) : null
                 ], 'info');
             });
     }

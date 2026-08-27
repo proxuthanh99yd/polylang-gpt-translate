@@ -21,23 +21,14 @@ class Group_Simple_Handler
         {
             // Log all fields for debugging
             $sub_pll_state = isset($sub_field['translations']) ? $sub_field['translations'] : '';
-            $value_preview = '';
-            if (is_string($sub_value)) {
-                $value_preview = strlen($sub_value) > 100 ? substr($sub_value, 0, 100) . '...' : $sub_value;
-            } elseif (is_array($sub_value)) {
-                $value_preview = 'array(' . count($sub_value) . ' items)';
-            } elseif (is_numeric($sub_value)) {
-                $value_preview = 'numeric: ' . $sub_value;
-            } else {
-                $value_preview = gettype($sub_value);
-            }
-            
             PLGT_Logger::acf_post('Processing group sub field', [
                 'sub_field_label' => $sub_field['label'] ?? '',
                 'sub_field_type' => $sub_field['type'],
                 'sub_field_key' => $sub_field_key,
                 'sub_pll_state' => $sub_pll_state,
-                'value_preview' => $value_preview,
+                'value_type' => gettype($sub_value),
+                'value_length' => is_string($sub_value) ? strlen($sub_value) : null,
+                'value_count' => is_array($sub_value) ? count($sub_value) : null,
                 'value_empty' => empty($sub_value) ? 'yes' : 'no',
                 'original_lang' => $original_lang ?: 'null',
                 'new_lang' => $new_lang ?: 'null',
@@ -73,7 +64,8 @@ class Group_Simple_Handler
                         'sub_value_empty' => empty($sub_value) ? 'yes' : 'no',
                         'original_lang' => $original_lang ?: 'null',
                         'new_lang' => $new_lang ?: 'null',
-                        'value_preview' => is_string($sub_value) && strlen($sub_value) > 100 ? substr($sub_value, 0, 100) . '...' : (is_string($sub_value) ? $sub_value : gettype($sub_value)),
+                        'value_type' => gettype($sub_value),
+                        'value_length' => is_string($sub_value) ? strlen($sub_value) : null,
                         'post_id' => $post_id
                     ], 'debug');
                 }
@@ -105,7 +97,8 @@ class Group_Simple_Handler
                         'sub_pll_state' => $sub_pll_state,
                         'original_lang' => $original_lang,
                         'new_lang' => $new_lang,
-                        'value_preview' => is_string($sub_value) && strlen($sub_value) > 100 ? substr($sub_value, 0, 100) . '...' : $sub_value,
+                        'value_type' => gettype($sub_value),
+                        'value_length' => is_string($sub_value) ? strlen($sub_value) : null,
                         'post_id' => $post_id
                     ], 'debug');
                     
@@ -118,7 +111,8 @@ class Group_Simple_Handler
                     PLGT_Logger::acf_post('Translated text field', [
                         'sub_field_label' => $sub_field['label'] ?? '',
                         'sub_field_type' => $sub_field['type'],
-                        'translated_preview' => is_string($value_to_save) && strlen($value_to_save) > 100 ? substr($value_to_save, 0, 100) . '...' : $value_to_save,
+                        'translated_value_type' => gettype($value_to_save),
+                        'translated_value_length' => is_string($value_to_save) ? strlen($value_to_save) : null,
                         'post_id' => $post_id
                     ], 'debug');
                 }

@@ -41,6 +41,130 @@ class PLGT_Settings
         ]);
     }
 
+    public function test_model()
+    {
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Permission denied']);
+        }
+        check_ajax_referer('plgt_translate', 'nonce');
+
+        $model = isset($_POST['model']) ? sanitize_text_field($_POST['model']) : '';
+        if ($model === '') {
+            wp_send_json_error(['message' => __('Model ID is required.', 'polylang-gpt-translate')]);
+        }
+
+        $api_key = get_option('plgt_openai_api_key', '');
+        if ($api_key === '') {
+            wp_send_json_error(['message' => __('API key is required to test a model.', 'polylang-gpt-translate')]);
+        }
+
+        $base_url = get_option('plgt_openai_base_url', 'https://api.openai.com/v1/chat/completions');
+        $base_url = esc_url_raw($base_url);
+        if ($base_url === '') {
+            wp_send_json_error(['message' => __('API Base URL is invalid.', 'polylang-gpt-translate')]);
+        }
+
+        $request_body = wp_json_encode([
+            'model' => $model,
+            'messages' => [
+                ['role' => 'user', 'content' => 'hi']
+            ],
+            'stream' => false,
+            'max_tokens' => 1,
+        ]);
+        if ($request_body === false) {
+            wp_send_json_error(['message' => __('Failed to encode model test request.', 'polylang-gpt-translate')]);
+        }
+
+        $started_at = microtime(true);
+        $response = wp_remote_post($base_url, [
+            'headers' => [
+                'Authorization' => 'Bearer ' . $api_key,
+                'Content-Type' => 'application/json',
+            ],
+            'body' => $request_body,
+            'timeout' => 15,
+        ]);
+        $latency_ms = (int) round((microtime(true) - $started_at) * 1000);
+
+        if (is_wp_error($response)) {
+            wp_send_json_error(['message' => $response->get_error_message(), 'latencyMs' => $latency_ms]);
+        }
+
+        $code = wp_remote_retrieve_response_code($response);
+        $body = wp_remote_retrieve_body($response);
+        $data = json_decode($body, true);
+        if ($body !== '' && (!is_array($data) || json_last_error() !== JSON_ERROR_NONE)) {
+            wp_send_json_error([
+                'message' => __('Provider returned invalid JSON for this model.', 'polylang-gpt-translate'),
+                'latencyMs' => $latency_ms,
+                'status' => $code,
+            ]);
+        }
+
+        if ($code < 200 || $code >= 300) {
+            $message = $this->get_model_test_error_message($data, $body);
+            wp_send_json_error([
+                'message' => sprintf(__('HTTP %1$d: %2$s', 'polylang-gpt-translate'), $code, $message),
+                'latencyMs' => $latency_ms,
+                'status' => $code,
+            ]);
+        }
+
+        if (isset($data['status']) && !in_array((string) $data['status'], ['200', '0'], true)) {
+            $message = $this->get_model_test_error_message($data, $body);
+            wp_send_json_error([
+                'message' => sprintf(__('Provider status %1$s: %2$s', 'polylang-gpt-translate'), sanitize_text_field((string) $data['status']), $message),
+                'latencyMs' => $latency_ms,
+                'status' => $code,
+            ]);
+        }
+
+        if (!empty($data['error'])) {
+            wp_send_json_error([
+                'message' => $this->get_model_test_error_message($data, $body),
+                'latencyMs' => $latency_ms,
+                'status' => $code,
+            ]);
+        }
+
+        if (empty($data['choices']) || !is_array($data['choices'])) {
+            wp_send_json_error([
+                'message' => __('Provider returned no completion choices for this model.', 'polylang-gpt-translate'),
+                'latencyMs' => $latency_ms,
+                'status' => $code,
+            ]);
+        }
+
+        wp_send_json_success([
+            'message' => sprintf(__('Model test succeeded in %dms.', 'polylang-gpt-translate'), $latency_ms),
+            'latencyMs' => $latency_ms,
+            'status' => $code,
+        ]);
+    }
+
+    private function get_model_test_error_message($data, $raw_body)
+    {
+        $message = '';
+        if (is_array($data)) {
+            if (!empty($data['error']['message'])) {
+                $message = $data['error']['message'];
+            } elseif (!empty($data['msg'])) {
+                $message = $data['msg'];
+            } elseif (!empty($data['message'])) {
+                $message = $data['message'];
+            } elseif (!empty($data['error'])) {
+                $message = is_string($data['error']) ? $data['error'] : wp_json_encode($data['error']);
+            }
+        }
+
+        if ($message === '') {
+            $message = $raw_body !== '' ? $raw_body : __('Provider returned an empty response.', 'polylang-gpt-translate');
+        }
+
+        return sanitize_text_field(substr((string) $message, 0, 240));
+    }
+
     /**
      * Initialize settings page
      */
@@ -51,6 +175,7 @@ class PLGT_Settings
         add_action('wp_ajax_plgt_check_quota', [$this, 'check_quota']);
         add_action('wp_ajax_plgt_refresh_quota', [$this, 'refresh_quota']);
         add_action('wp_ajax_plgt_refresh_models', [$this, 'refresh_models']);
+        add_action('wp_ajax_plgt_test_model', [$this, 'test_model']);
     }
 
     /**
@@ -60,6 +185,10 @@ class PLGT_Settings
     {
         register_setting('plgt_settings', 'plgt_openai_api_key');
         register_setting('plgt_settings', 'plgt_openai_model');
+        register_setting('plgt_settings', 'plgt_custom_models');
+        register_setting('plgt_settings', 'plgt_openai_base_url');
+        register_setting('plgt_settings', 'plgt_ai_batch_token_limit');
+        register_setting('plgt_settings', 'plgt_ai_max_tokens');
         register_setting('plgt_settings', 'plgt_auto_translate_post_types');
         register_setting('plgt_settings', 'plgt_auto_translate_taxonomies');
 
@@ -74,8 +203,23 @@ class PLGT_Settings
         register_setting('plgt_settings', '_pll_option_translates');
     }
 
+    private function get_models_url_from_base_url($base_url)
+    {
+        $base_url = esc_url_raw($base_url);
+        if (empty($base_url)) {
+            return 'https://api.openai.com/v1/models';
+        }
+
+        $models_url = preg_replace('#/chat/completions/?$#', '/models', $base_url);
+        if ($models_url === $base_url) {
+            $models_url = rtrim($base_url, '/') . '/models';
+        }
+
+        return esc_url_raw($models_url);
+    }
+
     /**
-     * Fetch available models from OpenAI API
+     * Fetch available models from configured provider
      */
     public function fetch_available_models()
     {
@@ -83,20 +227,21 @@ class PLGT_Settings
         $cached_models = get_transient('plgt_available_models');
         if ($cached_models !== false) {
             error_log('PLGT: Using cached models data');
-            return $cached_models;
+            return $this->merge_custom_models($cached_models);
         }
 
         $api_key = get_option('plgt_openai_api_key', '');
         if (empty($api_key)) {
             error_log('PLGT: No API key set, using default models');
-            // Return default models if no API key is set
-            return $this->get_default_models();
+            return $this->merge_custom_models($this->get_default_models());
         }
 
-        error_log('PLGT: Fetching models from OpenAI API');
+        $base_url = get_option('plgt_openai_base_url', 'https://api.openai.com/v1/chat/completions');
+        $models_url = $this->get_models_url_from_base_url($base_url);
 
-        // Fetch models from OpenAI API
-        $response = wp_remote_get('https://api.openai.com/v1/models', [
+        error_log('PLGT: Fetching models from configured provider');
+
+        $response = wp_remote_get($models_url, [
             'headers' => [
                 'Authorization' => 'Bearer ' . $api_key,
             ],
@@ -104,27 +249,27 @@ class PLGT_Settings
         ]);
 
         if (is_wp_error($response)) {
-            error_log('PLGT: Failed to fetch models from OpenAI API: ' . $response->get_error_message());
-            return $this->get_default_models();
+            error_log('PLGT: Failed to fetch models from configured provider: ' . $response->get_error_message());
+            return $this->merge_custom_models($this->get_default_models());
         }
 
         $response_code = wp_remote_retrieve_response_code($response);
         if ($response_code !== 200) {
-            error_log('PLGT: OpenAI API returned error code: ' . $response_code . ' - Response: ' . wp_remote_retrieve_body($response));
-            return $this->get_default_models();
+            error_log('PLGT: Provider models endpoint returned error code: ' . $response_code);
+            return $this->merge_custom_models($this->get_default_models());
         }
 
         $body = wp_remote_retrieve_body($response);
         $data = json_decode($body, true);
 
         if (!$data || !isset($data['data']) || !is_array($data['data'])) {
-            error_log('PLGT: Invalid response from OpenAI API - Response: ' . $body);
-            return $this->get_default_models();
+            error_log('PLGT: Invalid response from provider models endpoint');
+            return $this->merge_custom_models($this->get_default_models());
         }
 
         // Filter and format models for translation (only include chat models)
         $available_models = [];
-        $chat_models = ['gpt-4o', 'gpt-4o-mini', 'gpt-3.5-turbo', 'gpt-4', 'gpt-4-turbo'];
+        $chat_models = array_keys($this->get_default_models());
 
         foreach ($data['data'] as $model) {
             if (isset($model['id']) && in_array($model['id'], $chat_models)) {
@@ -132,13 +277,15 @@ class PLGT_Settings
             }
         }
 
-        error_log('PLGT: Successfully fetched ' . count($available_models) . ' models from OpenAI API');
+        error_log('PLGT: Successfully fetched ' . count($available_models) . ' models from configured provider');
 
         // If no models found from API, use defaults
         if (empty($available_models)) {
             error_log('PLGT: No supported models found from API, using defaults');
             $available_models = $this->get_default_models();
         }
+
+        $available_models = $this->merge_custom_models($available_models);
 
         // Cache for 1 hour
         set_transient('plgt_available_models', $available_models, HOUR_IN_SECONDS);
@@ -153,25 +300,76 @@ class PLGT_Settings
     private function get_default_models()
     {
         return [
+            'gpt-5.5' => [
+                'name' => 'GPT-5.5',
+                'input_cost' => 0.005,
+                'output_cost' => 0.03,
+                'description' => 'A new class of intelligence for coding and professional work.'
+            ],
+            'gpt-5.4' => [
+                'name' => 'GPT-5.4',
+                'input_cost' => 0.0025,
+                'output_cost' => 0.015,
+                'description' => 'A more affordable model for coding and professional work.'
+            ],
             'gpt-4o' => [
                 'name' => 'GPT-4o',
-                'input_cost' => 0.0025, // per 1K tokens
-                'output_cost' => 0.01,  // per 1K tokens
+                'input_cost' => 0.0025,
+                'output_cost' => 0.01,
                 'description' => 'Most capable model, best for complex translations'
             ],
             'gpt-4o-mini' => [
                 'name' => 'GPT-4o Mini',
-                'input_cost' => 0.00015, // per 1K tokens
-                'output_cost' => 0.0006, // per 1K tokens
+                'input_cost' => 0.00015,
+                'output_cost' => 0.0006,
                 'description' => 'Fast and efficient, good for most translations'
-            ],
-            'gpt-3.5-turbo' => [
-                'name' => 'GPT-3.5 Turbo',
-                'input_cost' => 0.0005, // per 1K tokens
-                'output_cost' => 0.0015, // per 1K tokens
-                'description' => 'Cost-effective option for basic translations'
             ]
         ];
+    }
+
+    private function sanitize_custom_models($models)
+    {
+        if (!is_array($models)) {
+            return [];
+        }
+
+        $custom_models = [];
+        foreach ($models as $model_id) {
+            $model_id = sanitize_text_field($model_id);
+            if ($model_id === '') {
+                continue;
+            }
+
+            $custom_models[$model_id] = [
+                'name' => $model_id,
+                'input_cost' => 0,
+                'output_cost' => 0,
+                'description' => __('Custom model', 'polylang-gpt-translate'),
+                'custom' => true
+            ];
+        }
+
+        return $custom_models;
+    }
+
+    private function get_custom_models()
+    {
+        return $this->sanitize_custom_models(get_option('plgt_custom_models', []));
+    }
+
+    private function sanitize_token_setting($value, $default, $min = 256, $max = 32000)
+    {
+        $value = (int) $value;
+        if ($value <= 0) {
+            return $default;
+        }
+
+        return max($min, min($max, $value));
+    }
+
+    private function merge_custom_models($models)
+    {
+        return array_merge($models, $this->get_custom_models());
     }
 
     /**
@@ -234,7 +432,11 @@ class PLGT_Settings
             current_user_can('manage_options')
         ) {
             $api_key = isset($_POST['plgt_openai_api_key']) ? sanitize_text_field($_POST['plgt_openai_api_key']) : '';
-            $model = isset($_POST['plgt_openai_model']) ? sanitize_text_field($_POST['plgt_openai_model']) : 'gpt-3.5-turbo';
+            $model = isset($_POST['plgt_openai_model']) ? sanitize_text_field($_POST['plgt_openai_model']) : 'gpt-5.5';
+            $custom_models = $this->sanitize_custom_models($_POST['plgt_custom_models'] ?? []);
+            $base_url = isset($_POST['plgt_openai_base_url']) ? esc_url_raw($_POST['plgt_openai_base_url']) : 'https://api.openai.com/v1/chat/completions';
+            $batch_token_limit = $this->sanitize_token_setting($_POST['plgt_ai_batch_token_limit'] ?? 8000, 8000, 1000);
+            $ai_max_tokens = $this->sanitize_token_setting($_POST['plgt_ai_max_tokens'] ?? 8192, 8192);
 
             // Handle post types and taxonomies
             $post_types = isset($_POST['plgt_auto_translate_post_types']) ? array_map('sanitize_text_field', $_POST['plgt_auto_translate_post_types']) : [];
@@ -276,6 +478,11 @@ class PLGT_Settings
             } else {
                 update_option('plgt_openai_api_key', $api_key);
                 update_option('plgt_openai_model', $model);
+                update_option('plgt_custom_models', array_keys($custom_models));
+                delete_transient('plgt_available_models');
+                update_option('plgt_openai_base_url', $base_url ?: 'https://api.openai.com/v1/chat/completions');
+                update_option('plgt_ai_batch_token_limit', $batch_token_limit);
+                update_option('plgt_ai_max_tokens', $ai_max_tokens);
                 update_option('plgt_auto_translate_post_types', $post_types);
                 update_option('plgt_auto_translate_taxonomies', $taxonomies);
 
@@ -330,7 +537,10 @@ class PLGT_Settings
             echo '<div class="notice notice-' . esc_attr($plgt_message['type']) . ' is-dismissible"><p>' . esc_html($plgt_message['text']) . '</p></div>';
         }
 
-        $current_model = get_option('plgt_openai_model', 'gpt-3.5-turbo');
+        $current_model = get_option('plgt_openai_model', 'gpt-5.5');
+        $current_base_url = get_option('plgt_openai_base_url', 'https://api.openai.com/v1/chat/completions');
+        $current_batch_token_limit = (int) get_option('plgt_ai_batch_token_limit', 8000);
+        $current_ai_max_tokens = (int) get_option('plgt_ai_max_tokens', 8192);
         $current_post_types = get_option('plgt_auto_translate_post_types', ['post', 'page']);
         $current_taxonomies = get_option('plgt_auto_translate_taxonomies', ['category', 'post_tag']);
 
@@ -344,7 +554,7 @@ class PLGT_Settings
         // ACF Option Page mappings
         $option_translates = get_option('_pll_option_translates', []);
 
-        // Fetch available models from OpenAI API
+        // Fetch available models from configured provider
         $available_models = $this->fetch_available_models();
 
         // Get available post types
@@ -357,9 +567,13 @@ class PLGT_Settings
         $template_data = [
             'current_api_key' => $current_api_key,
             'current_model' => $current_model,
+            'current_base_url' => $current_base_url,
+            'current_batch_token_limit' => $current_batch_token_limit,
+            'current_ai_max_tokens' => $current_ai_max_tokens,
             'current_post_types' => $current_post_types,
             'current_taxonomies' => $current_taxonomies,
             'available_models' => $available_models,
+            'custom_models' => $this->get_custom_models(),
             'available_post_types' => $available_post_types,
             'available_taxonomies' => $available_taxonomies,
             // RankMath SEO settings
@@ -381,7 +595,7 @@ class PLGT_Settings
 
 
     /**
-     * Check OpenAI API key
+     * Check provider API key
      */
     public function check_openai_key()
     {
@@ -395,7 +609,10 @@ class PLGT_Settings
             wp_send_json_error(['message' => 'API key is empty']);
         }
 
-        $response = wp_remote_get('https://api.openai.com/v1/models', [
+        $base_url = get_option('plgt_openai_base_url', 'https://api.openai.com/v1/chat/completions');
+        $models_url = $this->get_models_url_from_base_url($base_url);
+
+        $response = wp_remote_get($models_url, [
             'headers' => [
                 'Authorization' => 'Bearer ' . $api_key,
             ],
@@ -554,7 +771,7 @@ class PLGT_Settings
         $end_date = date('Y-m-d', strtotime('last day of this month'));
 
         // Get credit grants information
-        $credit_response = wp_remote_get('https://api.openai.com/dashboard/billing/credit_grants', [
+        $credit_response = wp_remote_get('https://api.openai.com/v1/dashboard/billing/credit_grants', [
             'headers' => [
                 'Authorization' => 'Bearer ' . $api_key,
                 'Content-Type' => 'application/json',

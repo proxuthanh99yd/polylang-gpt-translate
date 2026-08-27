@@ -12,7 +12,7 @@ class PLGT_ACF_Post_Media_Copier
     /**
     * Copy a media field by copying raw post meta, preserving format (ID/array/URL).
     */
-    public function copy_media_field($post_id, $original_id, $field_key, array $field, string $override_meta_name = null)
+    public function copy_media_field($post_id, $original_id, $field_key, array $field, ?string $override_meta_name = null)
     {
         $field_name = $override_meta_name ?: ($field['name'] ?? $field_key);
 
@@ -58,7 +58,7 @@ class PLGT_ACF_Post_Media_Copier
         return true;
     }
 
-    public function copy_repeater_row_media_field($post_id, $original_id, $row_sub_field_key, array $row_sub_field, string $override_meta_name = null)
+    public function copy_repeater_row_media_field($post_id, $original_id, $row_sub_field_key, array $row_sub_field, ?string $override_meta_name = null)
     {
         return $this->copy_media_field($post_id, $original_id, $row_sub_field_key, $row_sub_field, $override_meta_name);
     }

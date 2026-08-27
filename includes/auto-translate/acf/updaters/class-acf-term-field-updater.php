@@ -94,19 +94,30 @@ class PLGT_ACF_Term_Field_Updater
 
         // Remove Polylang hooks
         $removed_hooks = $this->hook_manager->remove_polylang_hooks();
+        $success = false;
 
         try {
             // Handle different field types
                 // RULE 2: Use separate if statements instead of elseif chain
-                if ($field_type === 'repeater' && is_array($translated_value)) {
-                    $this->repeater_updater->update_repeater_field(
-                        $term_id,
-                        $field_name,
-                        $field_key,
-                        $translated_value,
-                        $field_object
-                    );
-                    $success = true;
+                if ($field_type === 'repeater') {
+                    if (is_array($translated_value)) {
+                        $this->repeater_updater->update_repeater_field(
+                            $term_id,
+                            $field_name,
+                            $field_key,
+                            $translated_value,
+                            $field_object
+                        );
+                        $success = true;
+                    } else {
+                        // Do not coerce to [] - that would wipe existing rows on the target term
+                        PLGT_Logger::acf_term('Repeater translated_value is not an array - skipping update', [
+                            'term_id' => $term_id,
+                            'field_key' => $field_key,
+                            'field_name' => $field_name,
+                            'translated_value_type' => gettype($translated_value)
+                        ], 'warning');
+                    }
                 }
                 
                 if ($field_type !== 'repeater' && 

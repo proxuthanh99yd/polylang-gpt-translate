@@ -114,7 +114,13 @@ class Post_Repeater_Updater
     {
         // INFO: Check if repeater contains relationship/taxonomy fields during cross-site sync
         $is_cross_site_sync = $original_id && $original_id === $post_id; // Same logic as translation handler
-        if ($is_cross_site_sync && self::has_blocked_sub_fields($field)) {
+        $acf_entity_sync_policy = $is_cross_site_sync ? sanitize_key(get_post_meta($post_id, '_plgt_acf_entity_sync_policy', true)) : 'import';
+        if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+            $acf_entity_sync_policy = 'skip';
+        }
+        $skip_acf_entity_fields = $is_cross_site_sync && $acf_entity_sync_policy === 'skip';
+
+        if ($skip_acf_entity_fields && self::has_blocked_sub_fields($field)) {
             PLGT_Logger::acf_post('REPEATER CONTAINS BLOCKED SUB-FIELDS - will skip entity sub-fields during translation', [
                 'field_key' => $field_key,
                 'field_label' => $field['label'] ?? $field['name'] ?? 'unnamed',
@@ -194,7 +200,7 @@ class Post_Repeater_Updater
 
                     // SKIP: Skip entity sub-fields in repeater rows during cross-site sync
                     $entity_types = ['post_object', 'relationship', 'page_link', 'taxonomy'];
-                    if ($is_cross_site_sync && isset($row_sub_field['type']) && in_array($row_sub_field['type'], $entity_types)) {
+                    if ($skip_acf_entity_fields && isset($row_sub_field['type']) && in_array($row_sub_field['type'], $entity_types)) {
                         PLGT_Logger::acf_post('SKIPPING entity sub-field in repeater row during cross-site sync translation', [
                             'field_label' => $field['label'] ?? $field['name'] ?? 'unnamed',
                             'row_index' => $row_index,
@@ -229,10 +235,10 @@ class Post_Repeater_Updater
                             'row_sub_field_key' => $row_sub_field_key_for_lookup,
                             'row_index' => $row_index,
                             'row_keys' => implode(', ', array_keys($row)),
-                            'row_values_preview' => json_encode(array_slice($row, 0, 2)),
+                            'row_values_count' => count($row),
                             'post_id' => $post_id
                         ], 'debug');
-                        return; // Skip if value not set
+                        continue; // Skip if value not set
                     }
 
                     PLGT_Logger::acf_post('Found repeater row sub field value', [
@@ -242,7 +248,8 @@ class Post_Repeater_Updater
                         'row_index' => $row_index,
                         'row_sub_value_type' => gettype($row_sub_value),
                         'row_sub_value_empty' => empty($row_sub_value) ? 'yes' : 'no',
-                        'row_sub_value_preview' => is_string($row_sub_value) ? substr($row_sub_value, 0, 100) : json_encode($row_sub_value),
+                        'row_sub_value_length' => is_string($row_sub_value) ? strlen($row_sub_value) : null,
+                        'row_sub_value_count' => is_array($row_sub_value) ? count($row_sub_value) : null,
                         'post_id' => $post_id
                     ], 'debug');
 
@@ -448,25 +455,15 @@ class Post_Repeater_Updater
                         }
                     }
 
-                    // Log all repeater row sub fields for debugging
-                    $row_value_preview = '';
-                    if (is_string($row_sub_value)) {
-                        $row_value_preview = strlen($row_sub_value) > 100 ? substr($row_sub_value, 0, 100) . '...' : $row_sub_value;
-                    } elseif (is_array($row_sub_value)) {
-                        $row_value_preview = 'array(' . count($row_sub_value) . ' items)';
-                    } elseif (is_numeric($row_sub_value)) {
-                        $row_value_preview = 'numeric: ' . $row_sub_value;
-                    } else {
-                        $row_value_preview = gettype($row_sub_value);
-                    }
-
                     PLGT_Logger::acf_post('Processing repeater row sub field', [
                         'row_sub_field_label' => $row_sub_field['label'] ?? '',
                         'row_sub_field_type' => $row_sub_field['type'],
                         'row_sub_field_key' => $row_sub_field_key,
                         'row_sub_pll_state' => $row_sub_pll_state,
                         'row_index' => $row_index,
-                        'value_preview' => $row_value_preview,
+                        'value_type' => gettype($row_sub_value),
+                        'value_length' => is_string($row_sub_value) ? strlen($row_sub_value) : null,
+                        'value_count' => is_array($row_sub_value) ? count($row_sub_value) : null,
                         'value_empty' => empty($row_sub_value) ? 'yes' : 'no',
                         'original_lang' => $original_lang ?: 'null',
                         'new_lang' => $new_lang ?: 'null',
@@ -521,7 +518,9 @@ class Post_Repeater_Updater
                         'pll_state_check' => $row_sub_pll_state === 'translate' ? 'PASS' : 'FAIL',
                         'type_check' => in_array($row_sub_field['type'], ['text', 'textarea', 'wysiwyg', 'editor']) ? 'PASS' : 'FAIL',
                         'value_check' => !empty($row_sub_value) ? 'PASS' : 'FAIL',
-                        'row_sub_value_preview' => is_string($row_sub_value) ? substr($row_sub_value, 0, 50) : gettype($row_sub_value),
+                        'row_sub_value_type' => gettype($row_sub_value),
+                        'row_sub_value_length' => is_string($row_sub_value) ? strlen($row_sub_value) : null,
+                        'row_sub_value_count' => is_array($row_sub_value) ? count($row_sub_value) : null,
                         'row_index' => $row_index,
                         'post_id' => $post_id
                     ], 'debug');
@@ -532,7 +531,7 @@ class Post_Repeater_Updater
                             'row_sub_field_type' => $row_sub_field['type'],
                             'row_sub_pll_state' => $row_sub_pll_state,
                             'row_index' => $row_index,
-                            'original_value' => substr($row_sub_value, 0, 100),
+                            'original_value_length' => is_string($row_sub_value) ? strlen($row_sub_value) : null,
                             'original_lang' => $original_lang,
                             'new_lang' => $new_lang,
                             'post_id' => $post_id
@@ -542,7 +541,7 @@ class Post_Repeater_Updater
                             'row_sub_field_label' => $row_sub_field['label'] ?? '',
                             'row_sub_field_type' => $row_sub_field['type'],
                             'row_index' => $row_index,
-                            'original_value' => substr($row_sub_value, 0, 100),
+                            'original_value_length' => is_string($row_sub_value) ? strlen($row_sub_value) : null,
                             'original_lang' => $original_lang,
                             'new_lang' => $new_lang,
                             'post_id' => $post_id
@@ -558,7 +557,7 @@ class Post_Repeater_Updater
                                 PLGT_Logger::acf_post('Translated repeater row text field', [
                                     'row_sub_field_label' => $row_sub_field['label'] ?? '',
                                     'row_index' => $row_index,
-                                    'translated_preview' => substr($translated_text, 0, 100),
+                                    'translated_value_length' => is_string($translated_text) ? strlen($translated_text) : null,
                                     'post_id' => $post_id
                                 ], 'debug');
                             } else {
@@ -831,7 +830,16 @@ class Post_Repeater_Updater
             $file_name = md5($url);
         }
 
-        // Download file using wp_remote_get for better control over localhost URLs
+        $url = \plgt_is_safe_remote_media_url($url);
+        if (!$url) {
+            PLGT_Logger::acf_post('Blocked unsafe repeater media URL', [
+                'post_id' => $post_id,
+                'original_lang' => $original_lang,
+                'target_post_id' => $target_post_id
+            ], 'warning');
+            return false;
+        }
+
         PLGT_Logger::acf_post('Starting download from source URL', [
             'url' => $url,
             'post_id' => $post_id,
@@ -839,7 +847,6 @@ class Post_Repeater_Updater
             'target_post_id' => $target_post_id
         ], 'info');
 
-        // Use wp_remote_get with enhanced options for localhost URLs
         $response = wp_remote_get($url, [
             'timeout' => 60,
             'redirection' => 5,
@@ -848,7 +855,6 @@ class Post_Repeater_Updater
             'headers' => [
                 'Accept' => 'image/*,*/*',
             ],
-            'sslverify' => false, // Disable SSL verification for localhost
         ]);
 
         if (is_wp_error($response)) {

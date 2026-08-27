@@ -31,6 +31,27 @@ if (!function_exists('_e')) {
     }
 }
 
+if (!function_exists('get_option')) {
+    function get_option($option, $default = false)
+    {
+        return $default;
+    }
+}
+
+if (!function_exists('get_transient')) {
+    function get_transient($transient)
+    {
+        return false;
+    }
+}
+
+if (!function_exists('set_transient')) {
+    function set_transient($transient, $value, $expiration = 0)
+    {
+        return true;
+    }
+}
+
 // Load Composer autoloader
 $autoloader = dirname(__FILE__, 3) . '/vendor/autoload.php';
 if (file_exists($autoloader)) {

@@ -184,7 +184,7 @@ if (!class_exists('PLGT_ACF_Post_Relationship_Processor')) {
                 }
             }
 
-            $summary = is_array($linked) ? 'array(' . count($linked) . ')' : substr((string)$linked, 0, 80);
+            $summary = is_array($linked) ? 'array(' . count($linked) . ')' : gettype($linked) . '(' . strlen((string)$linked) . ')';
             PLGT_Logger::acf_post('Linked relationship/taxonomy field', [
                 'field_type' => $field_type,
                 'meta_name' => $meta_name,

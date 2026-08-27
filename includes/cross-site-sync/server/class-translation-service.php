@@ -231,8 +231,8 @@ class Translation_Service
 
         PLGT_Logger::cross_site_sync('Term name and description translated', [
             'term_id' => $term_id,
-            'original_name' => $original_name,
-            'translated_name' => $translated_name
+            'original_name_length' => strlen((string) $original_name),
+            'translated_name_length' => strlen((string) $translated_name)
         ], 'info');
 
         // 5. Translate ACF fields if available
@@ -488,6 +488,8 @@ class Translation_Service
                 'error' => $e->getMessage()
             ], 'warning');
         } finally {
+            delete_post_meta($post_id, '_plgt_acf_entity_sync_policy');
+
             // Restore original language context
             if ($old_curlang !== null && function_exists('PLL') && isset(PLL()->curlang)) {
                 PLL()->curlang = $old_curlang;
@@ -836,16 +838,13 @@ class Translation_Service
             return false;
         }
 
-        // Validate and sanitize URL
-        $url = trim($url);
-        $url = esc_url_raw($url);
-
-        // Validate URL format
-        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+        $allowed_host = \plgt_get_url_host(get_post_meta($post_id, '_plgt_sync_source_site', true));
+        $url = \plgt_is_safe_remote_media_url($url, $allowed_host, true);
+        if (!$url) {
             if (Sync_Settings::is_logging_enabled()) {
-                PLGT_Logger::cross_site_sync('Invalid URL format', [
-                    'url' => $url,
-                    'post_id' => $post_id
+                PLGT_Logger::cross_site_sync('Blocked unsafe image URL', [
+                    'post_id' => $post_id,
+                    'allowed_host' => $allowed_host
                 ], 'warning');
             }
             return false;
@@ -860,7 +859,8 @@ class Translation_Service
         if ($existing_id) {
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Image already exists, using existing', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'existing_attachment_id' => $existing_id,
                     'post_id' => $post_id
                 ], 'debug');
@@ -871,9 +871,8 @@ class Translation_Service
         // Download and import from Site A
         if (Sync_Settings::is_logging_enabled()) {
             PLGT_Logger::cross_site_sync('Downloading image from Site A', [
-                'url' => $url,
-                'url_length' => strlen($url),
-                'url_parsed' => parse_url($url),
+                'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                 'post_id' => $post_id
             ], 'debug');
         }
@@ -893,19 +892,18 @@ class Translation_Service
         if (!$tmp_file) {
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Could not create temporary file', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'post_id' => $post_id
                 ], 'warning');
             }
             return false;
         }
 
-        // Download file using wp_remote_get (works with localhost)
         $response = wp_remote_get($url, [
             'timeout' => 300,
             'stream' => true,
             'filename' => $tmp_file,
-            'sslverify' => false, // Allow self-signed certificates for localhost
             'headers' => [
                 'Accept-Encoding' => 'identity',
             ],
@@ -915,7 +913,8 @@ class Translation_Service
             @unlink($tmp_file);
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Failed to download image (wp_remote_get error)', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'post_id' => $post_id,
                     'error_code' => $response->get_error_code(),
                     'error_message' => $response->get_error_message()
@@ -929,7 +928,8 @@ class Translation_Service
             @unlink($tmp_file);
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Failed to download image (HTTP error)', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'post_id' => $post_id,
                     'response_code' => $response_code
                 ], 'warning');
@@ -942,7 +942,8 @@ class Translation_Service
             @unlink($tmp_file);
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Downloaded file is empty or does not exist', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'post_id' => $post_id,
                     'file_exists' => file_exists($tmp_file),
                     'file_size' => file_exists($tmp_file) ? filesize($tmp_file) : 0
@@ -965,7 +966,8 @@ class Translation_Service
             @unlink($tmp_file);
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Invalid file extension', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'extension' => $file_ext,
                     'post_id' => $post_id
                 ], 'warning');
@@ -979,7 +981,8 @@ class Translation_Service
             @unlink($tmp_file);
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Failed to import image (media_handle_sideload error)', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'post_id' => $post_id,
                     'error_code' => $attachment_id->get_error_code(),
                     'error_message' => $attachment_id->get_error_message()
@@ -993,7 +996,8 @@ class Translation_Service
             update_post_meta($attachment_id, '_plgt_sync_source_url', $url);
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Image downloaded and imported successfully', [
-                    'url' => $url,
+                    'url_host' => \plgt_get_url_host($url),
+                        'url_length' => strlen((string) $url),
                     'attachment_id' => $attachment_id,
                     'post_id' => $post_id
                 ], 'debug');

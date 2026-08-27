@@ -16,7 +16,7 @@ if (!class_exists('PLGT_ACF_Post_Media_Processor')) {
     {
         private $media_copier;
 
-        public function __construct(PLGT_ACF_Post_Media_Copier $media_copier = null)
+        public function __construct(?PLGT_ACF_Post_Media_Copier $media_copier = null)
         {
             $this->media_copier = $media_copier ?: new PLGT_ACF_Post_Media_Copier();
         }

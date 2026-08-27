@@ -124,3 +124,53 @@ function plgt_cache_quota($quota_data)
     ];
     set_transient('plgt_quota_cache', $cache_data, 3600); // Cache for 1 hour
 }
+
+function plgt_is_safe_remote_media_url($url, $allowed_host = '', $require_host = false)
+{
+    $url = esc_url_raw(trim((string)$url));
+    if (empty($url) || !filter_var($url, FILTER_VALIDATE_URL)) {
+        return false;
+    }
+
+    $parts = wp_parse_url($url);
+    if (empty($parts['scheme']) || empty($parts['host'])) {
+        return false;
+    }
+
+    $scheme = strtolower($parts['scheme']);
+    if (!in_array($scheme, ['http', 'https'], true)) {
+        return false;
+    }
+
+    $host = strtolower($parts['host']);
+    $allowed_host = strtolower((string) $allowed_host);
+    if (empty($allowed_host)) {
+        // Fail closed only when the caller declared a source host is mandatory
+        // (cross-site sync). Ordinary in-editor media translation has no source
+        // site and must stay lenient.
+        if ($require_host) {
+            return false;
+        }
+    } elseif ($host !== $allowed_host) {
+        return false;
+    }
+
+    $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : gethostbynamel($host);
+    if (empty($ips) || !is_array($ips)) {
+        return false;
+    }
+
+    foreach ($ips as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return false;
+        }
+    }
+
+    return $url;
+}
+
+function plgt_get_url_host($url)
+{
+    $parts = wp_parse_url((string)$url);
+    return !empty($parts['host']) ? strtolower($parts['host']) : '';
+}

@@ -79,6 +79,8 @@ class Group_Nested_Repeater_Handler
      */
     public static function handle($post_id, $nested_sub_field, $nested_sub_field_key, $nested_sub_value, $nested_sub_field_object, $original_id, $original_lang, $new_lang)
     {
+        $nested_sub_value = is_array($nested_sub_value) ? $nested_sub_value : [];
+
         // RULE 11: update_post_meta required for repeater count and field reference
         update_post_meta($post_id, $nested_sub_field_key, count($nested_sub_value));
         update_post_meta($post_id, '_' . $nested_sub_field_key, $nested_sub_field['key']);
@@ -216,25 +218,15 @@ class Group_Nested_Repeater_Handler
                             }
                         }
 
-                        // Log all nested repeater row sub fields for debugging
-                        $nested_row_value_preview = '';
-                        if (is_string($row_sub_value)) {
-                            $nested_row_value_preview = strlen($row_sub_value) > 100 ? substr($row_sub_value, 0, 100) . '...' : $row_sub_value;
-                        } elseif (is_array($row_sub_value)) {
-                            $nested_row_value_preview = 'array(' . count($row_sub_value) . ' items)';
-                        } elseif (is_numeric($row_sub_value)) {
-                            $nested_row_value_preview = 'numeric: ' . $row_sub_value;
-                        } else {
-                            $nested_row_value_preview = gettype($row_sub_value);
-                        }
-
                         PLGT_Logger::acf_post('Processing nested repeater row sub field', [
                             'row_sub_field_label' => $row_sub_field['label'] ?? '',
                             'row_sub_field_type' => $row_sub_field['type'],
                             'row_sub_field_key' => $row_sub_field_key,
                             'row_sub_pll_state' => $row_sub_pll_state,
                             'row_index' => $row_index,
-                            'value_preview' => $nested_row_value_preview,
+                            'value_type' => gettype($row_sub_value),
+                            'value_length' => is_string($row_sub_value) ? strlen($row_sub_value) : null,
+                            'value_count' => is_array($row_sub_value) ? count($row_sub_value) : null,
                             'value_empty' => empty($row_sub_value) ? 'yes' : 'no',
                             'original_lang' => $original_lang ?: 'null',
                             'new_lang' => $new_lang ?: 'null',
@@ -491,7 +483,8 @@ class Group_Nested_Repeater_Handler
                                         'row_index' => $row_index,
                                         'original_lang' => $original_lang,
                                         'new_lang' => $new_lang,
-                                        'value_preview' => is_string($row_sub_value) && strlen($row_sub_value) > 100 ? substr($row_sub_value, 0, 100) . '...' : $row_sub_value,
+                                        'value_type' => gettype($row_sub_value),
+                                        'value_length' => is_string($row_sub_value) ? strlen($row_sub_value) : null,
                                         'post_id' => $post_id
                                     ], 'debug');
 
@@ -505,7 +498,8 @@ class Group_Nested_Repeater_Handler
                                         'row_sub_field_label' => $row_sub_field['label'],
                                         'row_sub_field_type' => $row_sub_field['type'],
                                         'row_index' => $row_index,
-                                        'translated_preview' => is_string($value_to_save) && strlen($value_to_save) > 100 ? substr($value_to_save, 0, 100) . '...' : $value_to_save,
+                                        'translated_value_type' => gettype($value_to_save),
+                                        'translated_value_length' => is_string($value_to_save) ? strlen($value_to_save) : null,
                                         'post_id' => $post_id
                                     ], 'debug');
                                 }

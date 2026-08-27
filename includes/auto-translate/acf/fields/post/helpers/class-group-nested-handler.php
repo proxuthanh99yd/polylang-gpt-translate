@@ -80,7 +80,7 @@ class Group_Nested_Handler
                 'sub_field_label' => $context->sub_field_label,
                 'sub_field_type' => $context->sub_field['type'],
                 'sub_value_keys' => implode(', ', array_keys($context->sub_value)),
-                'sub_value_preview' => json_encode(array_slice($context->sub_value, 0, 2)),
+                'sub_value_count' => count($context->sub_value),
                 'post_id' => $context->post_id
             ], 'debug');
             // Update main group/clone field value
@@ -134,25 +134,11 @@ class Group_Nested_Handler
 
                     // Log nested sub field value for debugging
                     if ($nested_sub_field['type'] === 'image' || $nested_sub_field['type'] === 'link') {
-                        $value_preview = '';
-                        if (is_array($nested_sub_value)) {
-                            $value_preview = 'array(' . count($nested_sub_value) . ' items)';
-                            if (isset($nested_sub_value['ID'])) {
-                                $value_preview .= ', ID=' . $nested_sub_value['ID'];
-                            } elseif (isset($nested_sub_value['id'])) {
-                                $value_preview .= ', id=' . $nested_sub_value['id'];
-                            } elseif (isset($nested_sub_value['url'])) {
-                                $value_preview .= ', url=' . $nested_sub_value['url'];
-                            }
-                        } elseif (is_numeric($nested_sub_value)) {
-                            $value_preview = 'ID=' . $nested_sub_value;
-                        } else {
-                            $value_preview = gettype($nested_sub_value);
-                        }
                         PLGT_Logger::acf_post("Nested sub field '{$nested_sub_field['label']}' value", [
                             'nested_sub_field_label' => $nested_sub_field['label'],
                             'nested_sub_field_type' => $nested_sub_field['type'],
-                            'value_preview' => $value_preview,
+                            'value_type' => gettype($nested_sub_value),
+                            'value_count' => is_array($nested_sub_value) ? count($nested_sub_value) : null,
                             'post_id' => $context->post_id
                         ], 'debug');
                     }
@@ -182,11 +168,11 @@ class Group_Nested_Handler
                                 if ($nested_sub_field_object) {
                             // Log the value being updated for text/textarea fields to verify translation
                             if (in_array($nested_sub_field['type'], ['text', 'textarea', 'wysiwyg', 'editor']) && is_string($nested_sub_value) && !empty($nested_sub_value)) {
-                                $value_preview = strlen($nested_sub_value) > 100 ? substr($nested_sub_value, 0, 100) . '...' : $nested_sub_value;
                                 PLGT_Logger::acf_post("Updating nested sub field '{$nested_sub_field['label']}' with translated value", [
                                     'nested_sub_field_label' => $nested_sub_field['label'],
                                     'nested_sub_field_type' => $nested_sub_field['type'],
-                                    'value_preview' => $value_preview,
+                                    'value_type' => gettype($nested_sub_value),
+                                    'value_length' => strlen($nested_sub_value),
                                     'post_id' => $context->post_id
                                 ], 'debug');
                             }
@@ -249,7 +235,8 @@ class Group_Nested_Handler
                                         'nested_pll_state' => $nested_pll_state,
                                         'original_lang' => $context->original_lang,
                                         'new_lang' => $context->new_lang,
-                                        'value_preview' => strlen($nested_sub_value) > 100 ? substr($nested_sub_value, 0, 100) . '...' : $nested_sub_value,
+                                        'value_type' => gettype($nested_sub_value),
+                                        'value_length' => is_string($nested_sub_value) ? strlen($nested_sub_value) : null,
                                         'post_id' => $context->post_id
                                     ], 'debug');
 
@@ -262,7 +249,8 @@ class Group_Nested_Handler
                                     PLGT_Logger::acf_post("Translated nested sub field '{$nested_sub_field['label']}'", [
                                         'nested_sub_field_label' => $nested_sub_field['label'],
                                         'nested_sub_field_type' => $nested_sub_field['type'],
-                                        'translated_preview' => strlen($value_to_save) > 100 ? substr($value_to_save, 0, 100) . '...' : $value_to_save,
+                                        'translated_value_type' => gettype($value_to_save),
+                                        'translated_value_length' => is_string($value_to_save) ? strlen($value_to_save) : null,
                                         'post_id' => $context->post_id
                                     ], 'debug');
                                 }

@@ -51,6 +51,14 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
             // CRITICAL: For cross-site sync, switch to target language context before getting fields
             // This ensures we get field definitions with correct translations settings from target language
             $is_cross_site_sync = ($original_id === $post_id);
+            $acf_entity_sync_policy = 'import';
+            if ($is_cross_site_sync) {
+                $acf_entity_sync_policy = sanitize_key(get_post_meta($post_id, '_plgt_acf_entity_sync_policy', true));
+                if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+                    $acf_entity_sync_policy = 'skip';
+                }
+            }
+            $skip_acf_entity_fields = $is_cross_site_sync && $acf_entity_sync_policy === 'skip';
             $old_curlang = null;
 
             if ($is_cross_site_sync && function_exists('PLL') && isset(PLL()->curlang)) {
@@ -124,6 +132,8 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                 'post_id' => $post_id,
                 'original_id' => $original_id,
                 'is_cross_site_sync' => $is_cross_site_sync,
+                'acf_entity_sync_policy' => $acf_entity_sync_policy,
+                'skip_acf_entity_fields' => $skip_acf_entity_fields,
                 'fields_count' => count($fields),
                 'field_keys' => array_keys($fields),
                 'field_types' => $field_types,
@@ -137,7 +147,7 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                     // Skip ignored fields
                     return !self::should_ignore_field($field);
                 })
-                ->each(function ($field, $field_key) use ($post_id, $original_id, $original_lang, $new_lang, $is_cross_site_sync) {
+                ->each(function ($field, $field_key) use ($post_id, $original_id, $original_lang, $new_lang, $is_cross_site_sync, $skip_acf_entity_fields) {
                     try {
                         // CRITICAL: For cross-site sync (when original_id === post_id), force update all fields
                         // that should be translated, regardless of whether they are empty or not.
@@ -159,10 +169,12 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                                 'pll_state' => $pll_state,
                                 'original_value_type' => gettype($original_value),
                                 'original_value_empty' => empty($original_value),
-                                'original_value_preview' => is_string($original_value) ? substr($original_value, 0, 100) : (is_array($original_value) ? 'array(' . count($original_value) . ')' : var_export($original_value, true)),
+                                'original_value_length' => is_string($original_value) ? strlen($original_value) : null,
+                                'original_value_count' => is_array($original_value) ? count($original_value) : null,
                                 'current_value_type' => gettype($current_value),
                                 'current_value_empty' => empty($current_value),
-                                'current_value_preview' => is_string($current_value) ? substr($current_value, 0, 100) : (is_array($current_value) ? 'array(' . count($current_value) . ')' : var_export($current_value, true))
+                                'current_value_length' => is_string($current_value) ? strlen($current_value) : null,
+                                'current_value_count' => is_array($current_value) ? count($current_value) : null
                             ], 'debug');
                         }
 
@@ -187,9 +199,12 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                                     'field_key' => $field_key,
                                     'field_label' => $field['label'] ?? $field['name'] ?? 'unnamed',
                                     'pll_state' => $pll_state,
-                                    'original_value_preview' => is_string($original_value) ? substr($original_value, 0, 50) : gettype($original_value),
-                                    'current_value_preview' => is_string($current_value) ? substr($current_value, 0, 50) : gettype($current_value),
-                                    'translated_value_preview' => is_string($result['value']) ? substr($result['value'], 0, 50) : gettype($result['value'])
+                                    'original_value_type' => gettype($original_value),
+                                    'original_value_length' => is_string($original_value) ? strlen($original_value) : null,
+                                    'current_value_type' => gettype($current_value),
+                                    'current_value_length' => is_string($current_value) ? strlen($current_value) : null,
+                                    'translated_value_type' => gettype($result['value']),
+                                    'translated_value_length' => is_string($result['value']) ? strlen($result['value']) : null
                                 ], 'debug');
                             }
                         }
@@ -217,10 +232,9 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                             // - In normal translation: only update if empty
                             // - In cross-site sync: always update (force translate imported data)
                             if ($is_cross_site_sync) {
-                                // BLOCK: Don't update relationship/taxonomy fields during cross-site sync
                                 $blocked_field_types = ['relationship', 'taxonomy', 'post_object', 'page_link'];
-                                if (isset($field['type']) && in_array($field['type'], $blocked_field_types)) {
-                                    PLGT_Logger::acf_post('BLOCKED field update for relationship/taxonomy field during cross-site sync', [
+                                if ($skip_acf_entity_fields && isset($field['type']) && in_array($field['type'], $blocked_field_types)) {
+                                    PLGT_Logger::acf_post('SKIPPING field update for entity field during cross-site sync', [
                                         'field_key' => $field_key,
                                         'field_label' => $field['label'] ?? $field['name'] ?? 'unnamed',
                                         'field_type' => $field['type'],
@@ -228,7 +242,7 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                                         'post_id' => $post_id,
                                         'target_lang' => $new_lang
                                     ], 'warning');
-                                    return; // Skip update
+                                    return;
                                 }
 
                                 PLGT_Logger::acf_post('Force updating field for cross-site sync', [
@@ -247,10 +261,9 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                             }
                         } else {
                             // For copy/copy_once, update even if not empty
-                            // But block relationship/taxonomy fields during cross-site sync
                             $blocked_field_types = ['relationship', 'taxonomy', 'post_object', 'page_link'];
-                            if ($is_cross_site_sync && isset($field['type']) && in_array($field['type'], $blocked_field_types)) {
-                                PLGT_Logger::acf_post('BLOCKED field update for relationship/taxonomy field during cross-site sync', [
+                            if ($skip_acf_entity_fields && isset($field['type']) && in_array($field['type'], $blocked_field_types)) {
+                                PLGT_Logger::acf_post('SKIPPING field update for entity field during cross-site sync', [
                                     'field_key' => $field_key,
                                     'field_label' => $field['label'] ?? $field['name'] ?? 'unnamed',
                                     'field_type' => $field['type'],
@@ -258,7 +271,7 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                                     'post_id' => $post_id,
                                     'target_lang' => $new_lang
                                 ], 'warning');
-                                return; // Skip update
+                                return;
                             }
 
                             self::update_field($post_id, $field, $field_key, $translated_value, $original_id, $original_lang, $new_lang);
@@ -342,7 +355,7 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
 
             // Unserialize if needed
             if (is_serialized($raw_meta_value)) {
-                $raw_meta_value = unserialize($raw_meta_value);
+                $raw_meta_value = maybe_unserialize($raw_meta_value);
             }
 
             return $raw_meta_value;
@@ -433,7 +446,8 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                     'meta_key' => $meta_key,
                     'sub_field_name' => $sub_field_name,
                     'meta_value_type' => gettype($meta_value),
-                    'meta_value_preview' => is_string($meta_value) ? substr($meta_value, 0, 50) : (is_array($meta_value) ? 'array(' . count($meta_value) . ')' : var_export($meta_value, true))
+                    'meta_value_length' => is_string($meta_value) ? strlen($meta_value) : null,
+                    'meta_value_count' => is_array($meta_value) ? count($meta_value) : null
                 ], 'debug');
             }
 
@@ -443,7 +457,7 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                 'post_id' => $post_id,
                 'meta_keys_count' => count($meta_keys),
                 'clone_value_keys' => array_keys($clone_value),
-                'clone_value' => $clone_value
+                'clone_value_count' => count($clone_value)
             ], 'debug');
 
             return $clone_value;
@@ -504,20 +518,23 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                 return;
             }
 
-            // BLOCK: Check if clone field contains relationship/taxonomy sub-fields during cross-site sync
             $is_cross_site_sync = $original_id && $original_id === $post_id;
-            if ($is_cross_site_sync) {
+            $acf_entity_sync_policy = $is_cross_site_sync ? sanitize_key(get_post_meta($post_id, '_plgt_acf_entity_sync_policy', true)) : 'import';
+            if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+                $acf_entity_sync_policy = 'skip';
+            }
+            $skip_acf_entity_fields = $is_cross_site_sync && $acf_entity_sync_policy === 'skip';
+            if ($skip_acf_entity_fields) {
                 $blocked_types = ['relationship', 'taxonomy', 'post_object', 'page_link'];
                 $has_blocked_fields = self::clone_has_blocked_sub_fields($translated_value, $blocked_types);
 
                 if ($has_blocked_fields) {
-                    PLGT_Logger::acf_post('CLONE FIELD CONTAINS BLOCKED SUB-FIELDS - will skip entity sub-fields during translation', [
+                    PLGT_Logger::acf_post('CLONE FIELD CONTAINS ENTITY SUB-FIELDS - will skip entity sub-fields during translation', [
                         'field_key' => $field_key,
                         'field_name' => $field_name,
                         'post_id' => $post_id,
                         'target_lang' => $new_lang
                     ], 'warning');
-                    // Continue processing - entity sub-fields will be skipped
                 }
             }
 
@@ -525,8 +542,7 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
             foreach ($translated_value as $sub_field_name => $sub_value) {
                 $meta_key = $field_name . '_' . $sub_field_name;
 
-                // BLOCK: Skip entity fields during translation phase in cross-site sync
-                if ($is_cross_site_sync && \PLGT\AutoTranslate\ACF\Managers\Acf_Post_Blocker_Manager::$is_translating) {
+                if ($skip_acf_entity_fields && \PLGT_ACF_Post_Blocker_Manager::is_translating()) {
                     $sub_value_type = gettype($sub_value);
                     $is_entity_field = false;
 
@@ -541,12 +557,13 @@ if (!class_exists('PLGT_ACF_Post_Translation_Handler')) {
                     }
 
                     if ($is_entity_field) {
-                        PLGT_Logger::acf_post('BLOCKED entity sub-field in clone field during cross-site sync (translation phase)', [
+                        PLGT_Logger::acf_post('SKIPPING entity sub-field in clone field during cross-site sync translation', [
                             'field_key' => $field_key,
                             'field_name' => $field_name,
                             'sub_field_name' => $sub_field_name,
                             'sub_value_type' => $sub_value_type,
-                            'sub_value_preview' => is_array($sub_value) ? 'array(' . count($sub_value) . ')' : substr($sub_value, 0, 50),
+                            'sub_value_length' => is_string($sub_value) ? strlen($sub_value) : null,
+                            'sub_value_count' => is_array($sub_value) ? count($sub_value) : null,
                             'post_id' => $post_id,
                             'target_lang' => $new_lang
                         ], 'warning');

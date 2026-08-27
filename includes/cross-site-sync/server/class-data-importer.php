@@ -30,14 +30,14 @@ class Data_Importer
         $featured_image = $data['featured_image'] ?? null;
         $taxonomies = $data['taxonomies'] ?? [];
         $source_post_id = $data['source_post_id'] ?? 0;
-        $source_site = $data['source_site'] ?? '';
+        $source_site = esc_url_raw((string) ($data['source_site'] ?? ''));
         $target_post_id = isset($data['target_post_id']) && $data['target_post_id'] > 0 ? intval($data['target_post_id']) : null;
 
         PLGT_Logger::cross_site_sync('Starting import', [
             'source_post_id' => $source_post_id,
             'source_site' => $source_site,
             'target_post_id' => $target_post_id,
-            'post_title' => $post_data['post_title'] ?? ''
+            'post_title_length' => isset($post_data['post_title']) ? strlen((string) $post_data['post_title']) : 0
         ], 'info');
 
         // 1. Determine which post to update/create
@@ -48,6 +48,25 @@ class Data_Importer
             // Verify the post exists
             $post = get_post($target_post_id);
             if ($post) {
+                // Only allow overwriting a post this same source site created.
+                // NOTE: $requested_host must be checked for emptiness explicitly - an
+                // ordinary never-synced post also returns '' for the owner meta, so
+                // '' === '' would hand over arbitrary posts.
+                $requested_host = \plgt_get_url_host($source_site);
+                $owner_host = \plgt_get_url_host(get_post_meta($target_post_id, '_plgt_sync_source_site', true));
+
+                if (empty($requested_host) || $owner_host !== $requested_host) {
+                    PLGT_Logger::cross_site_sync('Rejected target_post_id: source_site ownership mismatch', [
+                        'target_post_id' => $target_post_id,
+                        'requested_host' => $requested_host,
+                        'owner_host' => $owner_host
+                    ], 'warning');
+                    return new WP_Error(
+                        'target_post_ownership_mismatch',
+                        'target_post_id does not belong to the requesting source_site'
+                    );
+                }
+
                 $existing_post_id = $target_post_id;
                 PLGT_Logger::cross_site_sync('Using provided target_post_id', [
                     'target_post_id' => $target_post_id
@@ -98,6 +117,7 @@ class Data_Importer
         update_post_meta($post_id, '_plgt_sync_source_site', $source_site);
         update_post_meta($post_id, '_plgt_sync_source_post_id', $source_post_id);
         update_post_meta($post_id, '_plgt_sync_last_import', current_time('mysql'));
+        update_post_meta($post_id, '_plgt_acf_entity_sync_policy', $data['acf_entity_sync_policy'] ?? (($data['skip_acf_entity_fields'] ?? true) ? 'skip' : 'import'));
 
         // 5. Import featured image
         if (!empty($featured_image)) {
@@ -106,7 +126,8 @@ class Data_Importer
 
         // 6. Import ACF fields
         if (!empty($acf_fields) && function_exists('acf_get_field_groups')) {
-            $this->import_acf_fields($post_id, $acf_fields);
+            $acf_entity_sync_policy = $data['acf_entity_sync_policy'] ?? (($data['skip_acf_entity_fields'] ?? true) ? 'skip' : 'import');
+            $this->import_acf_fields($post_id, $acf_fields, $acf_entity_sync_policy);
         }
 
         // 7. Import Yoast SEO fields
@@ -114,14 +135,18 @@ class Data_Importer
             $this->import_yoast_fields($post_id, $yoast_fields);
         }
 
-        // 8. Import taxonomies - HARDCODED: Always skip during cross-site sync
-        PLGT_Logger::cross_site_sync('HARDCODED: SKIPPING taxonomy import during cross-site sync to prevent automatic term selection', [
-            'post_id' => $post_id,
-            'taxonomies_count' => count($taxonomies),
-            'taxonomies' => array_keys($taxonomies)
-        ], 'warning');
-        // Always skip taxonomies during cross-site sync
-
+        // 8. Import taxonomies according to request policy
+        $taxonomy_sync_policy = $data['taxonomy_sync_policy'] ?? (($data['skip_taxonomies'] ?? true) ? 'skip' : 'import');
+        if ($taxonomy_sync_policy === 'import' && !empty($taxonomies)) {
+            $this->import_taxonomies($post_id, $taxonomies);
+        } else {
+            PLGT_Logger::cross_site_sync('Skipping taxonomy import during cross-site sync', [
+                'post_id' => $post_id,
+                'taxonomy_sync_policy' => $taxonomy_sync_policy,
+                'taxonomies_count' => count($taxonomies),
+                'taxonomies' => array_keys($taxonomies)
+            ], 'info');
+        }
 
         PLGT_Logger::cross_site_sync('Import completed', [
             'post_id' => $post_id,
@@ -188,7 +213,8 @@ class Data_Importer
             set_post_thumbnail($post_id, $existing_attachment_id);
             PLGT_Logger::cross_site_sync('Featured image already exists, using existing', [
                 'post_id' => $post_id,
-                'url' => $image_data['url'],
+                'url_host' => \plgt_get_url_host($image_data['url']),
+                'url_length' => strlen((string) $image_data['url']),
                 'existing_attachment_id' => $existing_attachment_id
             ], 'info');
             return $existing_attachment_id;
@@ -200,7 +226,8 @@ class Data_Importer
         if (!$attachment_id) {
             PLGT_Logger::cross_site_sync('Failed to import featured image', [
                 'post_id' => $post_id,
-                'url' => $image_data['url']
+                'url_host' => \plgt_get_url_host($image_data['url']),
+                'url_length' => strlen((string) $image_data['url'])
             ], 'warning');
             return false;
         }
@@ -250,7 +277,8 @@ class Data_Importer
         $attachments = get_posts($args_by_source_url);
         if (!empty($attachments)) {
             PLGT_Logger::cross_site_sync('Found existing attachment by source URL', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'attachment_id' => $attachments[0]
             ], 'debug');
             return $attachments[0];
@@ -286,8 +314,9 @@ class Data_Importer
             // Store source URL for future lookups
             update_post_meta($attachments[0], '_plgt_sync_source_url', $url);
             PLGT_Logger::cross_site_sync('Found existing attachment by filename', [
-                'url' => $url,
-                'filename' => $filename,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
+                'filename_length' => strlen((string) $filename),
                 'attachment_id' => $attachments[0]
             ], 'debug');
             return $attachments[0];
@@ -302,17 +331,21 @@ class Data_Importer
      * @param int $post_id Post ID
      * @param array $acf_fields ACF fields data
      */
-    private function import_acf_fields($post_id, $acf_fields)
+    private function import_acf_fields($post_id, $acf_fields, $acf_entity_sync_policy = 'skip')
     {
-        // HARDCODE: Always skip ACF entity fields during cross-site sync
-        $skip_acf_entity_fields = true;
+        $acf_entity_sync_policy = sanitize_key($acf_entity_sync_policy);
+        if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+            $acf_entity_sync_policy = 'skip';
+        }
 
-        PLGT_Logger::cross_site_sync('IMPORT_ACF_FIELDS CALLED - VERSION 4 - HARDCODED BLOCKING', [
+        $skip_acf_entity_fields = $acf_entity_sync_policy === 'skip';
+
+        PLGT_Logger::cross_site_sync('Importing ACF fields with entity sync policy', [
             'post_id' => $post_id,
             'fields_count' => count($acf_fields),
             'field_keys' => implode(',', array_keys($acf_fields)),
-            'skip_acf_entity_fields' => $skip_acf_entity_fields,
-            'data_skip_acf_entity_fields' => $data['skip_acf_entity_fields'] ?? false
+            'acf_entity_sync_policy' => $acf_entity_sync_policy,
+            'skip_acf_entity_fields' => $skip_acf_entity_fields
         ], 'info');
 
         // BLOCK: Add ACF hooks to prevent auto-linking during import
@@ -323,61 +356,63 @@ class Data_Importer
             ], 'warning');
         }
 
-        if (!function_exists('update_field')) {
-            return;
-        }
-
-        foreach ($acf_fields as $field_key => $field_value) {
-            PLGT_Logger::cross_site_sync('Processing ACF field', [
-                'field_key' => $field_key,
-                'value_type' => gettype($field_value),
-                'value_keys' => is_array($field_value) ? implode(',', array_keys($field_value)) : 'not_array',
-                'skip_acf_entity_fields' => $data['skip_acf_entity_fields'] ?? false
-            ], 'debug');
-
-            // Get field object to determine type
-            $field = acf_get_field($field_key);
-            PLGT_Logger::cross_site_sync('acf_get_field result', [
-                'field_key' => $field_key,
-                'result' => $field ? 'found' : 'NOT FOUND',
-                'field_type' => $field['type'] ?? 'no_type'
-            ], 'debug');
-
-            // Special handling for clone fields that may not be found by acf_get_field
-            $is_clone_field = strpos($field_key, '_field_') !== false && !$field;
-
-            if (!$field && !$is_clone_field) {
-                // Try to find by name if key not found
-                PLGT_Logger::cross_site_sync('Field not found and not a clone field, skipping', [
-                    'field_key' => $field_key
-                ], 'debug');
-                continue;
+        try {
+            if (!function_exists('update_field')) {
+                return;
             }
 
-            if ($is_clone_field) {
-                PLGT_Logger::cross_site_sync('Detected clone field, importing via meta keys', [
-                    'field_key' => $field_key
+            foreach ($acf_fields as $field_key => $field_value) {
+                PLGT_Logger::cross_site_sync('Processing ACF field', [
+                    'field_key' => $field_key,
+                    'value_type' => gettype($field_value),
+                    'value_keys' => is_array($field_value) ? implode(',', array_keys($field_value)) : 'not_array',
+                    'skip_acf_entity_fields' => $skip_acf_entity_fields
                 ], 'debug');
-                $this->import_clone_field($post_id, ['key' => $field_key, 'name' => $this->extract_clone_field_name($field_key)], $field_value);
-                continue;
+
+                // Get field object to determine type
+                $field = acf_get_field($field_key);
+                PLGT_Logger::cross_site_sync('acf_get_field result', [
+                    'field_key' => $field_key,
+                    'result' => $field ? 'found' : 'NOT FOUND',
+                    'field_type' => $field['type'] ?? 'no_type'
+                ], 'debug');
+
+                // Special handling for clone fields that may not be found by acf_get_field
+                $is_clone_field = strpos($field_key, '_field_') !== false && !$field;
+
+                if (!$field && !$is_clone_field) {
+                    // Try to find by name if key not found
+                    PLGT_Logger::cross_site_sync('Field not found and not a clone field, skipping', [
+                        'field_key' => $field_key
+                    ], 'debug');
+                    continue;
+                }
+
+                if ($is_clone_field) {
+                    PLGT_Logger::cross_site_sync('Detected clone field, importing via meta keys', [
+                        'field_key' => $field_key
+                    ], 'debug');
+                    $this->import_clone_field($post_id, ['key' => $field_key, 'name' => $this->extract_clone_field_name($field_key)], $field_value);
+                    continue;
+                }
+
+                // Import field value based on type
+                $this->import_acf_field_value($post_id, $field, $field_value, $skip_acf_entity_fields);
             }
 
-            // Import field value based on type
-            $this->import_acf_field_value($post_id, $field, $field_value, $skip_acf_entity_fields);
-        }
-
-        // Remove ACF blocking hooks after import
-        if ($skip_acf_entity_fields) {
-            remove_filter('acf/update_value', [$this, 'block_acf_entity_field_updates_during_import'], 1);
-            PLGT_Logger::cross_site_sync('REMOVED ACF entity field blocking after import', [
-                'post_id' => $post_id
+            PLGT_Logger::cross_site_sync('ACF fields imported', [
+                'post_id' => $post_id,
+                'fields_count' => count($acf_fields)
             ], 'info');
+        } finally {
+            // Remove ACF blocking hooks after import
+            if ($skip_acf_entity_fields) {
+                remove_filter('acf/update_value', [$this, 'block_acf_entity_field_updates_during_import'], 1);
+                PLGT_Logger::cross_site_sync('REMOVED ACF entity field blocking after import', [
+                    'post_id' => $post_id
+                ], 'info');
+            }
         }
-
-        PLGT_Logger::cross_site_sync('ACF fields imported', [
-            'post_id' => $post_id,
-            'fields_count' => count($acf_fields)
-        ], 'info');
     }
 
     /**
@@ -427,12 +462,12 @@ class Data_Importer
                 break;
 
             case 'group':
-                $this->import_group_field($post_id, $field, $value);
+                $this->import_group_field($post_id, $field, $value, $skip_acf_entity_fields);
                 break;
 
             case 'clone':
                 // Clone fields behave like group fields but may have different structure
-                $this->import_clone_field($post_id, $field, $value);
+                $this->import_clone_field($post_id, $field, $value, $skip_acf_entity_fields);
                 break;
 
             case 'flexible_content':
@@ -509,7 +544,8 @@ class Data_Importer
                     'field_key' => $field['key'],
                     'field_type' => $field['type'],
                     'field_name' => $field['name'] ?? 'unnamed',
-                    'value_preview' => is_string($value) ? substr($value, 0, 50) : gettype($value)
+                    'value_type' => gettype($value),
+                    'value_length' => is_string($value) ? strlen($value) : null
                 ], 'info');
                 update_field($field['key'], $value, $post_id);
                 break;
@@ -618,24 +654,23 @@ class Data_Importer
      * @param array $field Field configuration
      * @param array $value Group field value
      */
-    private function import_group_field($post_id, $field, $value)
+    private function import_group_field($post_id, $field, $value, $skip_acf_entity_fields = true)
     {
-        // HARDCODE: Always skip ACF entity fields during cross-site sync
-        $skip_acf_entity_fields = true;
+        $skip_acf_entity_fields = (bool)$skip_acf_entity_fields;
 
         if (!is_array($value)) {
-            PLGT_Logger::cross_site_sync('IMPORT_GROUP_FIELD CALLED - VERSION 3 - HARDCODED BLOCKING - SKIPPED NON-ARRAY VALUE', [
+            PLGT_Logger::cross_site_sync('Skipped non-array ACF group field import', [
                 'post_id' => $post_id,
                 'field_key' => $field['key'] ?? 'no_key',
                 'field_name' => $field['name'] ?? 'no_name',
                 'value_type' => gettype($value),
-                'value_content' => is_string($value) ? substr($value, 0, 100) : var_export($value, true),
+                'value_length' => is_string($value) ? strlen($value) : null,
                 'skip_acf_entity_fields' => $skip_acf_entity_fields
             ], 'warning');
             return;
         }
 
-        PLGT_Logger::cross_site_sync('IMPORT_GROUP_FIELD CALLED - VERSION 3 - HARDCODED BLOCKING', [
+        PLGT_Logger::cross_site_sync('Importing ACF group field', [
             'post_id' => $post_id,
             'field_key' => $field['key'] ?? 'no_key',
             'field_name' => $field['name'] ?? 'no_name',
@@ -737,7 +772,8 @@ class Data_Importer
                 PLGT_Logger::cross_site_sync('PROCESSING REPEATER SUBFIELD VERSION 2', [
                     'sub_field_name' => $sub_field['name'],
                     'sub_value_type' => gettype($sub_value),
-                    'sub_value' => is_array($sub_value) ? 'array(' . count($sub_value) . ')' : substr((string)$sub_value, 0, 100)
+                    'sub_value_count' => is_array($sub_value) ? count($sub_value) : null,
+                    'sub_value_length' => is_scalar($sub_value) ? strlen((string) $sub_value) : null
                 ], 'debug');
 
                 if (is_array($sub_value)) {
@@ -800,7 +836,7 @@ class Data_Importer
      * @param array $field Field configuration
      * @param array $value Clone field value
      */
-    private function import_clone_field($post_id, $field, $value)
+    private function import_clone_field($post_id, $field, $value, $skip_acf_entity_fields = true)
     {
         PLGT_Logger::cross_site_sync('import_clone_field called', [
             'post_id' => $post_id,
@@ -1001,7 +1037,7 @@ class Data_Importer
                 'post_id' => $post_id,
                 'field_name' => $field['name'],
                 'value_type' => gettype($value),
-                'value_preview' => is_scalar($value) ? substr((string)$value, 0, 100) : 'non-scalar'
+                'value_length' => is_scalar($value) ? strlen((string) $value) : null
             ], 'warning');
             return;
         }
@@ -1032,8 +1068,8 @@ class Data_Importer
                 PLGT_Logger::cross_site_sync('Skipping gallery image for post - no URL', [
                     'post_id' => $post_id,
                     'field_name' => $field['name'],
-                    'image_data' => $image,
-                    'image_type' => gettype($image)
+                    'image_type' => gettype($image),
+                    'image_keys' => is_array($image) ? array_keys($image) : 'not_array'
                 ], 'warning');
                 continue;
             }
@@ -1049,16 +1085,20 @@ class Data_Importer
                 PLGT_Logger::cross_site_sync('Gallery image processed for post', [
                     'post_id' => $post_id,
                     'field_name' => $field['name'],
-                    'original_data' => $image,
-                    'image_url' => $image_url,
+                    'image_type' => gettype($image),
+                    'image_keys' => is_array($image) ? array_keys($image) : 'not_array',
+                    'image_url_host' => \plgt_get_url_host($image_url),
+                    'image_url_length' => strlen((string) $image_url),
                     'attachment_id' => $attachment_id
                 ], 'debug');
             } else {
                 PLGT_Logger::cross_site_sync('Failed to process gallery image for post', [
                     'post_id' => $post_id,
                     'field_name' => $field['name'],
-                    'image_data' => $image,
-                    'image_url' => $image_url
+                    'image_type' => gettype($image),
+                    'image_keys' => is_array($image) ? array_keys($image) : 'not_array',
+                    'image_url_host' => \plgt_get_url_host($image_url),
+                    'image_url_length' => strlen((string) $image_url)
                 ], 'error');
             }
         }
@@ -1119,7 +1159,7 @@ class Data_Importer
                 'post_id' => $post_id,
                 'field_name' => $field['name'],
                 'value_type' => gettype($value),
-                'value_preview' => is_scalar($value) ? substr((string)$value, 0, 100) : 'non-scalar'
+                'value_length' => is_scalar($value) ? strlen((string) $value) : null
             ], 'warning');
             return;
         }
@@ -1137,8 +1177,9 @@ class Data_Importer
         PLGT_Logger::cross_site_sync('Link field imported for post', [
             'post_id' => $post_id,
             'field_name' => $field['name'],
-            'link_url' => $link_data['url'],
-            'link_title' => $link_data['title']
+            'link_url_host' => \plgt_get_url_host($link_data['url']),
+            'link_url_length' => strlen((string) $link_data['url']),
+            'link_title_length' => strlen((string) $link_data['title'])
         ], 'debug');
     }
 
@@ -1149,21 +1190,22 @@ class Data_Importer
      * @param int $post_id Post ID
      * @return int|false Attachment ID or false
      */
-    private function download_and_import_media($url, $post_id)
+    private function download_and_import_media($url, $post_id, $allowed_host = null)
     {
         if (empty($url)) {
             return false;
         }
 
-        // Validate and sanitize URL
-        $url = trim($url);
-        $url = esc_url_raw($url);
-
-        // Validate URL format
-        if (!filter_var($url, FILTER_VALIDATE_URL)) {
-            PLGT_Logger::cross_site_sync('Invalid URL format', [
-                'url' => $url,
-                'post_id' => $post_id
+        // null = caller did not supply one, derive from the post. An explicitly
+        // supplied empty host still fails closed below (term callers pass $post_id = 0).
+        if ($allowed_host === null) {
+            $allowed_host = \plgt_get_url_host(get_post_meta($post_id, '_plgt_sync_source_site', true));
+        }
+        $url = \plgt_is_safe_remote_media_url($url, $allowed_host, true);
+        if (!$url) {
+            PLGT_Logger::cross_site_sync('Blocked unsafe media URL', [
+                'post_id' => $post_id,
+                'allowed_host' => $allowed_host
             ], 'warning');
             return false;
         }
@@ -1176,7 +1218,8 @@ class Data_Importer
         $existing_id = $this->find_existing_attachment($url);
         if ($existing_id) {
             PLGT_Logger::cross_site_sync('Skipping download - attachment already exists', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'existing_attachment_id' => $existing_id,
                 'post_id' => $post_id
             ], 'info');
@@ -1185,9 +1228,8 @@ class Data_Importer
 
         // Download and import from Site A
         PLGT_Logger::cross_site_sync('Downloading media from Site A', [
-            'url' => $url,
-            'url_length' => strlen($url),
-            'url_parsed' => parse_url($url),
+            'url_host' => \plgt_get_url_host($url),
+            'url_length' => strlen((string) $url),
             'post_id' => $post_id
         ], 'info');
 
@@ -1205,18 +1247,17 @@ class Data_Importer
         $tmp_file = wp_tempnam($file_name);
         if (!$tmp_file) {
             PLGT_Logger::cross_site_sync('Could not create temporary file', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'post_id' => $post_id
             ], 'warning');
             return false;
         }
 
-        // Download file using wp_remote_get (works with localhost)
         $response = wp_remote_get($url, [
             'timeout' => 300,
             'stream' => true,
             'filename' => $tmp_file,
-            'sslverify' => false, // Allow self-signed certificates for localhost
             'headers' => [
                 'Accept-Encoding' => 'identity',
             ],
@@ -1225,7 +1266,8 @@ class Data_Importer
         if (is_wp_error($response)) {
             @unlink($tmp_file);
             PLGT_Logger::cross_site_sync('Failed to download media (wp_remote_get error)', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'post_id' => $post_id,
                 'error_code' => $response->get_error_code(),
                 'error_message' => $response->get_error_message()
@@ -1237,7 +1279,8 @@ class Data_Importer
         if (200 !== $response_code) {
             @unlink($tmp_file);
             PLGT_Logger::cross_site_sync('Failed to download media (HTTP error)', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'post_id' => $post_id,
                 'response_code' => $response_code
             ], 'warning');
@@ -1248,7 +1291,8 @@ class Data_Importer
         if (!file_exists($tmp_file) || filesize($tmp_file) === 0) {
             @unlink($tmp_file);
             PLGT_Logger::cross_site_sync('Downloaded file is empty or does not exist', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'post_id' => $post_id,
                 'file_exists' => file_exists($tmp_file),
                 'file_size' => file_exists($tmp_file) ? filesize($tmp_file) : 0
@@ -1269,7 +1313,8 @@ class Data_Importer
         if (!in_array($file_ext, $allowed_extensions)) {
             @unlink($tmp_file);
             PLGT_Logger::cross_site_sync('Invalid file extension', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'extension' => $file_ext,
                 'post_id' => $post_id
             ], 'warning');
@@ -1281,7 +1326,8 @@ class Data_Importer
         if (is_wp_error($attachment_id)) {
             @unlink($tmp_file);
             PLGT_Logger::cross_site_sync('Failed to import media (media_handle_sideload error)', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'post_id' => $post_id,
                 'error_code' => $attachment_id->get_error_code(),
                 'error_message' => $attachment_id->get_error_message()
@@ -1293,7 +1339,8 @@ class Data_Importer
         if ($attachment_id) {
             update_post_meta($attachment_id, '_plgt_sync_source_url', $url);
             PLGT_Logger::cross_site_sync('Media downloaded and imported successfully', [
-                'url' => $url,
+                'url_host' => \plgt_get_url_host($url),
+                'url_length' => strlen((string) $url),
                 'attachment_id' => $attachment_id,
                 'post_id' => $post_id
             ], 'info');
@@ -1541,7 +1588,9 @@ class Data_Importer
 
                     PLGT_Logger::cross_site_sync('saved repeater row', [
                         'row_meta_key' => $row_meta_key,
-                        'value' => is_string($sub_value) ? substr($sub_value, 0, 50) : gettype($sub_value)
+                        'value_type' => gettype($sub_value),
+                        'value_length' => is_scalar($sub_value) ? strlen((string) $sub_value) : null,
+                        'value_count' => is_array($sub_value) ? count($sub_value) : null
                     ], 'debug');
                 }
             }
@@ -1641,7 +1690,7 @@ class Data_Importer
         $term_meta = $data['term_meta'] ?? [];
         $yoast_fields = $data['yoast_fields'] ?? [];
         $source_term_id = $data['source_term_id'] ?? 0;
-        $source_site = $data['source_site'] ?? '';
+        $source_site = esc_url_raw((string) ($data['source_site'] ?? ''));
         $target_term_id = isset($data['target_term_id']) && $data['target_term_id'] > 0 ? intval($data['target_term_id']) : null;
 
         PLGT_Logger::cross_site_sync('Starting taxonomy term import', [
@@ -1649,7 +1698,7 @@ class Data_Importer
             'source_site' => $source_site,
             'target_term_id' => $target_term_id,
             'taxonomy' => $term_data['taxonomy'] ?? '',
-            'term_name' => $term_data['name'] ?? ''
+            'term_name_length' => isset($term_data['name']) ? strlen((string) $term_data['name']) : 0
         ], 'info');
 
         // Validate taxonomy
@@ -1665,6 +1714,22 @@ class Data_Importer
         if ($target_term_id) {
             $term = get_term($target_term_id, $taxonomy);
             if ($term && !is_wp_error($term)) {
+                // Same ownership rule as the post branch - see note there.
+                $requested_host = \plgt_get_url_host($source_site);
+                $owner_host = \plgt_get_url_host(get_term_meta($target_term_id, '_plgt_sync_source_site', true));
+
+                if (empty($requested_host) || $owner_host !== $requested_host) {
+                    PLGT_Logger::cross_site_sync('Rejected target_term_id: source_site ownership mismatch', [
+                        'target_term_id' => $target_term_id,
+                        'requested_host' => $requested_host,
+                        'owner_host' => $owner_host
+                    ], 'warning');
+                    return new WP_Error(
+                        'target_term_ownership_mismatch',
+                        'target_term_id does not belong to the requesting source_site'
+                    );
+                }
+
                 $existing_term_id = $target_term_id;
                 PLGT_Logger::cross_site_sync('Using provided target_term_id', [
                     'target_term_id' => $target_term_id
@@ -1718,7 +1783,7 @@ class Data_Importer
 
             PLGT_Logger::cross_site_sync('Updated existing term', [
                 'term_id' => $term_id,
-                'term_name' => $term_name
+                'term_name_length' => strlen((string) $term_name)
             ], 'info');
         } else {
             // Create new term
@@ -1733,7 +1798,7 @@ class Data_Importer
 
             if (is_wp_error($insert_result)) {
                 PLGT_Logger::cross_site_sync('Failed to create term', [
-                    'term_name' => $term_name,
+                    'term_name_length' => strlen((string) $term_name),
                     'taxonomy' => $taxonomy,
                     'error' => $insert_result->get_error_message()
                 ], 'error');
@@ -1744,7 +1809,7 @@ class Data_Importer
 
             PLGT_Logger::cross_site_sync('Created new term', [
                 'term_id' => $term_id,
-                'term_name' => $term_name
+                'term_name_length' => strlen((string) $term_name)
             ], 'info');
         }
 
@@ -1757,7 +1822,7 @@ class Data_Importer
 
         // 4. Import term meta (ACF fields)
         if (!empty($term_meta)) {
-            $this->import_term_meta($term_id, $term_meta);
+            $this->import_term_meta($term_id, $term_meta, \plgt_get_url_host($source_site));
         }
 
         // 5. Import Yoast SEO fields
@@ -1864,7 +1929,7 @@ class Data_Importer
      * @param int $term_id Term ID
      * @param array $term_meta Term meta data
      */
-    private function import_term_meta($term_id, $term_meta)
+    private function import_term_meta($term_id, $term_meta, $allowed_host = null)
     {
         // TEMPORARILY DISABLE grouped processing to test regular import
         // $grouped_fields = $this->group_nested_repeater_fields($term_meta);
@@ -1899,7 +1964,8 @@ class Data_Importer
                     'term_id' => $term_id,
                     'field_key' => $field_key,
                     'field_value_type' => gettype($field_value),
-                    'field_value_preview' => is_scalar($field_value) ? substr((string)$field_value, 0, 100) : 'non-scalar'
+                    'field_value_length' => is_scalar($field_value) ? strlen((string) $field_value) : null,
+                    'field_value_count' => is_array($field_value) ? count($field_value) : null
                 ], 'debug');
             }
 
@@ -1960,7 +2026,7 @@ class Data_Importer
                     ], 'debug');
 
                     // Process the field value
-                    $this->import_term_field_value($term_id, $mock_field, $field_value);
+                    $this->import_term_field_value($term_id, $mock_field, $field_value, $allowed_host);
                 } else {
                     // Regular fields - set directly to term meta
                     update_term_meta($term_id, $field_key, $field_value);
@@ -1984,7 +2050,7 @@ class Data_Importer
             }
 
             // Import field value based on type (download images/files)
-            $this->import_term_field_value($term_id, $field, $field_value);
+            $this->import_term_field_value($term_id, $field, $field_value, $allowed_host);
         }
 
         PLGT_Logger::cross_site_sync('Term meta imported', [
@@ -2418,19 +2484,19 @@ class Data_Importer
      * @param array $field Field configuration
      * @param mixed $value Field value
      */
-    private function import_term_field_value($term_id, $field, $value)
+    private function import_term_field_value($term_id, $field, $value, $allowed_host = null)
     {
         switch ($field['type']) {
             case 'image':
-                $this->import_term_image_field($term_id, $field, $value);
+                $this->import_term_image_field($term_id, $field, $value, $allowed_host);
                 break;
 
             case 'gallery':
-                $this->import_term_gallery_field($term_id, $field, $value);
+                $this->import_term_gallery_field($term_id, $field, $value, $allowed_host);
                 break;
 
             case 'file':
-                $this->import_term_file_field($term_id, $field, $value);
+                $this->import_term_file_field($term_id, $field, $value, $allowed_host);
                 break;
 
             case 'link':
@@ -2438,11 +2504,11 @@ class Data_Importer
                 break;
 
             case 'repeater':
-                $this->import_term_repeater_field($term_id, $field, $value);
+                $this->import_term_repeater_field($term_id, $field, $value, $allowed_host);
                 break;
 
             case 'group':
-                $this->import_term_group_field($term_id, $field, $value);
+                $this->import_term_group_field($term_id, $field, $value, $allowed_host);
                 break;
 
             default:
@@ -2463,14 +2529,14 @@ class Data_Importer
      * @param array $field Field configuration
      * @param array|null $value Image data
      */
-    private function import_term_image_field($term_id, $field, $value)
+    private function import_term_image_field($term_id, $field, $value, $allowed_host = null)
     {
         if (empty($value) || !is_array($value) || empty($value['url'])) {
             return;
         }
 
         // Download and import image (use term_id as context, but images are stored as post attachments)
-        $attachment_id = $this->download_and_import_media($value['url'], 0);
+        $attachment_id = $this->download_and_import_media($value['url'], 0, $allowed_host);
         if ($attachment_id) {
             if (function_exists('update_field')) {
                 update_field($field['key'], $attachment_id, 'term_' . $term_id);
@@ -2497,7 +2563,7 @@ class Data_Importer
      * @param array $field Field configuration
      * @param array $value Gallery images
      */
-    private function import_term_gallery_field($term_id, $field, $value)
+    private function import_term_gallery_field($term_id, $field, $value, $allowed_host = null)
     {
         // Handle serialized string format (from raw term meta)
         if (is_string($value) && !empty($value)) {
@@ -2516,7 +2582,7 @@ class Data_Importer
                 'term_id' => $term_id,
                 'field_name' => $field['name'],
                 'value_type' => gettype($value),
-                'value_preview' => is_scalar($value) ? substr((string)$value, 0, 100) : 'non-scalar'
+                'value_length' => is_scalar($value) ? strlen((string) $value) : null
             ], 'warning');
             return;
         }
@@ -2547,13 +2613,13 @@ class Data_Importer
                 PLGT_Logger::cross_site_sync('Skipping gallery image - no URL', [
                     'term_id' => $term_id,
                     'field_name' => $field['name'],
-                    'image_data' => $image,
-                    'image_type' => gettype($image)
+                    'image_type' => gettype($image),
+                    'image_keys' => is_array($image) ? array_keys($image) : 'not_array'
                 ], 'warning');
                 continue;
             }
 
-            $attachment_id = $this->download_and_import_media($image_url, 0);
+            $attachment_id = $this->download_and_import_media($image_url, 0, $allowed_host);
             if ($attachment_id) {
                 $attachment_ids[] = $attachment_id;
 
@@ -2564,16 +2630,20 @@ class Data_Importer
                 PLGT_Logger::cross_site_sync('Gallery image processed', [
                     'term_id' => $term_id,
                     'field_name' => $field['name'],
-                    'original_data' => $image,
-                    'image_url' => $image_url,
+                    'image_type' => gettype($image),
+                    'image_keys' => is_array($image) ? array_keys($image) : 'not_array',
+                    'image_url_host' => \plgt_get_url_host($image_url),
+                    'image_url_length' => strlen((string) $image_url),
                     'attachment_id' => $attachment_id
                 ], 'debug');
             } else {
                 PLGT_Logger::cross_site_sync('Failed to process gallery image', [
                     'term_id' => $term_id,
                     'field_name' => $field['name'],
-                    'image_data' => $image,
-                    'image_url' => $image_url
+                    'image_type' => gettype($image),
+                    'image_keys' => is_array($image) ? array_keys($image) : 'not_array',
+                    'image_url_host' => \plgt_get_url_host($image_url),
+                    'image_url_length' => strlen((string) $image_url)
                 ], 'error');
             }
         }
@@ -2600,13 +2670,13 @@ class Data_Importer
      * @param array $field Field configuration
      * @param array|null $value File data
      */
-    private function import_term_file_field($term_id, $field, $value)
+    private function import_term_file_field($term_id, $field, $value, $allowed_host = null)
     {
         if (empty($value) || !is_array($value) || empty($value['url'])) {
             return;
         }
 
-        $attachment_id = $this->download_and_import_media($value['url'], 0);
+        $attachment_id = $this->download_and_import_media($value['url'], 0, $allowed_host);
         if ($attachment_id) {
             if (function_exists('update_field')) {
                 update_field($field['key'], $attachment_id, 'term_' . $term_id);
@@ -2648,7 +2718,7 @@ class Data_Importer
                 'term_id' => $term_id,
                 'field_name' => $field['name'],
                 'value_type' => gettype($value),
-                'value_preview' => is_scalar($value) ? substr((string)$value, 0, 100) : 'non-scalar'
+                'value_length' => is_scalar($value) ? strlen((string) $value) : null
             ], 'warning');
             return;
         }
@@ -2670,8 +2740,9 @@ class Data_Importer
         PLGT_Logger::cross_site_sync('Term link field imported', [
             'term_id' => $term_id,
             'field_name' => $field['name'],
-            'link_url' => $link_data['url'],
-            'link_title' => $link_data['title']
+            'link_url_host' => \plgt_get_url_host($link_data['url']),
+            'link_url_length' => strlen((string) $link_data['url']),
+            'link_title_length' => strlen((string) $link_data['title'])
         ], 'debug');
     }
 
@@ -2682,7 +2753,7 @@ class Data_Importer
      * @param array $field Field configuration
      * @param array $value Repeater rows
      */
-    private function import_term_repeater_field($term_id, $field, $value)
+    private function import_term_repeater_field($term_id, $field, $value, $allowed_host = null)
     {
         if (!is_array($value)) {
             return;
@@ -2714,7 +2785,7 @@ class Data_Importer
                 // Handle image/file/gallery subfields - download and convert to attachment ID
                 if (in_array($sub_field['type'], ['image', 'file'])) {
                     if (is_array($sub_value) && !empty($sub_value['url'])) {
-                        $attachment_id = $this->download_and_import_media($sub_value['url'], 0);
+                        $attachment_id = $this->download_and_import_media($sub_value['url'], 0, $allowed_host);
                         if ($attachment_id) {
                             $row_data[$sub_field['name']] = $attachment_id;
 
@@ -2729,7 +2800,7 @@ class Data_Importer
                         $attachment_ids = [];
                         foreach ($sub_value as $image) {
                             if (is_array($image) && !empty($image['url'])) {
-                                $attachment_id = $this->download_and_import_media($image['url'], 0);
+                                $attachment_id = $this->download_and_import_media($image['url'], 0, $allowed_host);
                                 if ($attachment_id) {
                                     $attachment_ids[] = $attachment_id;
                                     if (!empty($image['alt'])) {
@@ -2810,12 +2881,13 @@ class Data_Importer
                                         'field_name' => $field['name'] ?? '',
                                         'sub_field_name' => $sub_field_name,
                                         'nested_sub_field_name' => $nested_sub_field_name,
-                                        'url' => $image_url
+                                        'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                     ], 'debug');
                                 }
 
                                 if ($image_url) {
-                                    $attachment_id = $this->download_and_import_media($image_url, 0);
+                                    $attachment_id = $this->download_and_import_media($image_url, 0, $allowed_host);
                                     if ($attachment_id) {
                                         $nested_group_data[$nested_sub_field['name']] = $attachment_id;
                                         if ($nested_sub_field['type'] === 'image' && !empty($nested_sub_value['alt'])) {
@@ -2835,7 +2907,8 @@ class Data_Importer
                                             'field_name' => $field['name'] ?? '',
                                             'sub_field_name' => $sub_field_name,
                                             'nested_sub_field_name' => $nested_sub_field_name,
-                                            'url' => $image_url
+                                            'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                         ], 'warning');
                                     }
                                 } else {
@@ -2862,7 +2935,7 @@ class Data_Importer
                                     $attachment_ids = [];
                                     foreach ($nested_sub_value as $image) {
                                         if (is_array($image) && !empty($image['url'])) {
-                                            $attachment_id = $this->download_and_import_media($image['url'], 0);
+                                            $attachment_id = $this->download_and_import_media($image['url'], 0, $allowed_host);
                                             if ($attachment_id) {
                                                 $attachment_ids[] = $attachment_id;
                                                 if (!empty($image['alt'])) {
@@ -2967,12 +3040,13 @@ class Data_Importer
                                             'field_name' => $field['name'] ?? '',
                                             'sub_field_name' => $sub_field_name,
                                             'nested_sub_field_name' => $nested_sub_field_name,
-                                            'url' => $image_url
+                                            'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                         ], 'debug');
                                     }
 
                                     if ($image_url) {
-                                        $attachment_id = $this->download_and_import_media($image_url, 0);
+                                        $attachment_id = $this->download_and_import_media($image_url, 0, $allowed_host);
                                         if ($attachment_id) {
                                             $nested_row_data[$nested_sub_field['name']] = $attachment_id;
                                             if ($nested_sub_field['type'] === 'image' && !empty($nested_sub_value['alt'])) {
@@ -2992,7 +3066,8 @@ class Data_Importer
                                                 'field_name' => $field['name'] ?? '',
                                                 'sub_field_name' => $sub_field_name,
                                                 'nested_sub_field_name' => $nested_sub_field_name,
-                                                'url' => $image_url
+                                                'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                             ], 'warning');
                                         }
                                     } else {
@@ -3009,7 +3084,7 @@ class Data_Importer
                                         $attachment_ids = [];
                                         foreach ($nested_sub_value as $image) {
                                             if (is_array($image) && !empty($image['url'])) {
-                                                $attachment_id = $this->download_and_import_media($image['url'], 0);
+                                                $attachment_id = $this->download_and_import_media($image['url'], 0, $allowed_host);
                                                 if ($attachment_id) {
                                                     $attachment_ids[] = $attachment_id;
                                                     if (!empty($image['alt'])) {
@@ -3073,7 +3148,7 @@ class Data_Importer
      * @param array $field Field configuration
      * @param array $value Group field value
      */
-    private function import_term_group_field($term_id, $field, $value)
+    private function import_term_group_field($term_id, $field, $value, $allowed_host = null)
     {
         if (!is_array($value)) {
             PLGT_Logger::cross_site_sync('Term group field value is not array, skipping', [
@@ -3147,12 +3222,13 @@ class Data_Importer
                         'term_id' => $term_id,
                         'field_name' => $field['name'] ?? '',
                         'sub_field_name' => $sub_field_name,
-                        'url' => $image_url
+                        'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                     ], 'debug');
                 }
 
                 if ($image_url) {
-                    $attachment_id = $this->download_and_import_media($image_url, 0);
+                    $attachment_id = $this->download_and_import_media($image_url, 0, $allowed_host);
                     if ($attachment_id) {
                         $group_data[$sub_field['name']] = $attachment_id;
 
@@ -3172,7 +3248,8 @@ class Data_Importer
                             'term_id' => $term_id,
                             'field_name' => $field['name'] ?? '',
                             'sub_field_name' => $sub_field_name,
-                            'url' => $image_url
+                            'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                         ], 'warning');
                     }
                 } else {
@@ -3180,7 +3257,9 @@ class Data_Importer
                         'term_id' => $term_id,
                         'field_name' => $field['name'] ?? '',
                         'sub_field_name' => $sub_field_name,
-                        'sub_value' => $sub_value
+                        'sub_value_type' => gettype($sub_value),
+                        'sub_value_keys' => is_array($sub_value) ? array_keys($sub_value) : 'not_array',
+                        'sub_value_length' => is_scalar($sub_value) ? strlen((string) $sub_value) : null
                     ], 'debug');
                 }
             } elseif ($sub_field['type'] === 'gallery') {
@@ -3188,7 +3267,7 @@ class Data_Importer
                     $attachment_ids = [];
                     foreach ($sub_value as $image) {
                         if (is_array($image) && !empty($image['url'])) {
-                            $attachment_id = $this->download_and_import_media($image['url'], 0);
+                            $attachment_id = $this->download_and_import_media($image['url'], 0, $allowed_host);
                             if ($attachment_id) {
                                 $attachment_ids[] = $attachment_id;
                                 if (!empty($image['alt'])) {
@@ -3249,12 +3328,13 @@ class Data_Importer
                                     'field_name' => $field['name'] ?? '',
                                     'sub_field_name' => $sub_field_name,
                                     'nested_sub_field_name' => $nested_sub_field_name,
-                                    'url' => $image_url
+                                    'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                 ], 'debug');
                             }
 
                             if ($image_url) {
-                                $attachment_id = $this->download_and_import_media($image_url, 0);
+                                $attachment_id = $this->download_and_import_media($image_url, 0, $allowed_host);
                                 if ($attachment_id) {
                                     $nested_group_data[$nested_sub_field['name']] = $attachment_id;
                                     if ($nested_sub_field['type'] === 'image' && !empty($nested_sub_value['alt'])) {
@@ -3274,7 +3354,8 @@ class Data_Importer
                                         'field_name' => $field['name'] ?? '',
                                         'sub_field_name' => $sub_field_name,
                                         'nested_sub_field_name' => $nested_sub_field_name,
-                                        'url' => $image_url
+                                        'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                     ], 'warning');
                                 }
                             } else {
@@ -3301,7 +3382,7 @@ class Data_Importer
                                 $attachment_ids = [];
                                 foreach ($nested_sub_value as $image) {
                                     if (is_array($image) && !empty($image['url'])) {
-                                        $attachment_id = $this->download_and_import_media($image['url'], 0);
+                                        $attachment_id = $this->download_and_import_media($image['url'], 0, $allowed_host);
                                         if ($attachment_id) {
                                             $attachment_ids[] = $attachment_id;
                                             if (!empty($image['alt'])) {
@@ -3449,12 +3530,13 @@ class Data_Importer
                                         'field_name' => $field['name'] ?? '',
                                         'sub_field_name' => $sub_field_name,
                                         'nested_sub_field_name' => $nested_sub_field_name,
-                                        'url' => $image_url
+                                        'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                     ], 'debug');
                                 }
 
                                 if ($image_url) {
-                                    $attachment_id = $this->download_and_import_media($image_url, 0);
+                                    $attachment_id = $this->download_and_import_media($image_url, 0, $allowed_host);
                                     if ($attachment_id) {
                                         $nested_row_data[$nested_sub_field['name']] = $attachment_id;
                                         if ($nested_sub_field['type'] === 'image' && !empty($nested_sub_value['alt'])) {
@@ -3474,7 +3556,8 @@ class Data_Importer
                                             'field_name' => $field['name'] ?? '',
                                             'sub_field_name' => $sub_field_name,
                                             'nested_sub_field_name' => $nested_sub_field_name,
-                                            'url' => $image_url
+                                            'url_host' => \plgt_get_url_host($image_url),
+                                            'url_length' => strlen((string) $image_url)
                                         ], 'warning');
                                     }
                                 } else {
@@ -3491,7 +3574,7 @@ class Data_Importer
                                     $attachment_ids = [];
                                     foreach ($nested_sub_value as $image) {
                                         if (is_array($image) && !empty($image['url'])) {
-                                            $attachment_id = $this->download_and_import_media($image['url'], 0);
+                                            $attachment_id = $this->download_and_import_media($image['url'], 0, $allowed_host);
                                             if ($attachment_id) {
                                                 $attachment_ids[] = $attachment_id;
                                                 if (!empty($image['alt'])) {

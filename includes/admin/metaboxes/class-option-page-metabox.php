@@ -133,7 +133,7 @@ if (!class_exists('PLGT_ACF_Option_Page_Metabox')) {
 
             // Get menu slugs for all option pages
             $current_page_url = isset($_GET['page']) ? sanitize_text_field($_GET['page']) : '';
-            $all_option_slugs = array_unique([$source_option, $option_slug] + array_column($targets, 'target_option'));
+            $all_option_slugs = array_unique(array_merge([$source_option, $option_slug], array_column($targets, 'target_option')));
             $option_menu_slugs = $this->get_option_page_menu_slugs($all_option_slugs, $current_page_url);
             
             // Get option page titles
@@ -199,6 +199,26 @@ if (!class_exists('PLGT_ACF_Option_Page_Metabox')) {
 
             if (empty($source_option) || empty($target_option) || empty($source_lang) || empty($target_lang)) {
                 wp_send_json_error(['msg' => 'Missing required parameters']);
+            }
+
+            $mappings = PLGT_ACF_Option_Page_Integration::get_option_translates();
+            $is_allowed_target = false;
+            foreach ($mappings as $mapping) {
+                if (($mapping['source_option'] ?? '') !== $source_option) {
+                    continue;
+                }
+
+                $targets = is_array($mapping['targets'] ?? null) ? $mapping['targets'] : [];
+                foreach ($targets as $target) {
+                    if (($target['target_option'] ?? '') === $target_option && ($target['lang'] ?? '') === $target_lang) {
+                        $is_allowed_target = true;
+                        break 2;
+                    }
+                }
+            }
+
+            if (!$is_allowed_target) {
+                wp_send_json_error(['msg' => 'Invalid option page translation target']);
             }
 
             PLGT_Logger::option_page('translate_option_page called', [

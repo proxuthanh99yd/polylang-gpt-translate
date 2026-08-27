@@ -159,7 +159,7 @@ if (!class_exists('PLGT_ACF_Term_Group_Handler')) {
                                 PLGT_Logger::acf_term('Updating nested group sub field with translated value', [
                                     'sub_field_label' => $nested_group_sub_field['label'],
                                     'sub_field_type' => $nested_group_sub_field['type'],
-                                    'value_preview' => strlen($nested_group_sub_value) > 100 ? substr($nested_group_sub_value, 0, 100) . '...' : $nested_group_sub_value,
+                                    'value_length' => strlen($nested_group_sub_value),
                                     'term_id' => $term_id
                                 ], 'debug');
                             }

@@ -1,0 +1,10 @@
+parameters:
+    level: 0
+    paths:
+        - includes
+    excludePaths:
+        analyse:
+            - includes/logger-example.php
+    scanFiles:
+        - vendor/php-stubs/wordpress-stubs/wordpress-stubs.php
+        - phpstan-plugin-stubs.php

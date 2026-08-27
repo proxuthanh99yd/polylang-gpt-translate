@@ -28,3 +28,5 @@ logs/
 
 # WordPress
 node_modules/
+# Local MCP config (contains credentials)
+.mcp.json

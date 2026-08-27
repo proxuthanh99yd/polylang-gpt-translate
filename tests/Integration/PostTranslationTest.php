@@ -55,7 +55,7 @@ class PostTranslationTest extends TestCase
      */
     public function testEmptyFieldProcessorExists()
     {
-        $this->assertTrue(class_exists('PLGT\AutoTranslate\ACF\Handlers\EmptyField\Empty_Field_Processor'));
+        $this->assertTrue(class_exists('PLGT_Empty_Field_Processor'));
     }
 
     /**
@@ -63,6 +63,6 @@ class PostTranslationTest extends TestCase
      */
     public function testEmptyFieldDispatcherExists()
     {
-        $this->assertTrue(class_exists('PLGT\AutoTranslate\ACF\Handlers\EmptyField\Empty_Field_Dispatcher'));
+        $this->assertTrue(class_exists('PLGT_Empty_Field_Dispatcher'));
     }
 }

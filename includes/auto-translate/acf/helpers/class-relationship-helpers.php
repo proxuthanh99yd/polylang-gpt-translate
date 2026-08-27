@@ -54,9 +54,7 @@ if (!class_exists('PLGT\AutoTranslate\ACF\Helpers\Relationship_Helpers')) {
                     ], 'debug');
                     return null;
                 }
-                error_log("RELATIONSHIP_DEBUG: calling get_post_translation for post_id={$post_id}, target_lang={$target_lang}");
                 $translated_post_id = \PLGT_Language_Utils::get_post_translation($post_id, $target_lang);
-                error_log("RELATIONSHIP_DEBUG: get_post_translation result - post_id={$post_id}, translated_post_id={$translated_post_id}, has_translation=" . ($translated_post_id && $translated_post_id !== $post_id ? 'YES' : 'NO'));
                 if (!$translated_post_id) {
                     PLGT_Logger::acf_field_helpers('link_relationship_field - No translation found', [
                         'post_id' => $post_id,
@@ -112,8 +110,8 @@ if (!class_exists('PLGT\AutoTranslate\ACF\Helpers\Relationship_Helpers')) {
             }
             // Trường hợp khác, trả về null
             PLGT_Logger::acf_field_helpers('link_relationship_field - Unsupported value type, returning null', [
-                'value' => $value,
                 'value_type' => gettype($value),
+                'value_length' => is_scalar($value) ? strlen((string) $value) : null,
                 'acf_type' => $acf_type
             ], 'debug');
             return null;

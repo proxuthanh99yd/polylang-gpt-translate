@@ -59,7 +59,7 @@ class Sync_REST_API
 
         PLGT_Logger::cross_site_sync('Sync request received', [
             'method' => $request->get_method(),
-            'headers' => $request->get_headers()
+            'headers' => self::get_safe_headers_for_log($request)
         ], 'info');
 
         // 1. Verify authentication
@@ -85,13 +85,26 @@ class Sync_REST_API
             return $validation_result;
         }
 
-        // 4. Import data (skip taxonomies and ACF entity fields to prevent automatic selection during cross-site sync)
-        $data['skip_taxonomies'] = true;
-        $data['skip_acf_entity_fields'] = true;
+        // 4. Import data with explicit taxonomy and ACF entity policies
+        $taxonomy_sync_policy = isset($data['taxonomy_sync_policy']) ? sanitize_key($data['taxonomy_sync_policy']) : 'skip';
+        if (!in_array($taxonomy_sync_policy, ['skip', 'import'], true)) {
+            $taxonomy_sync_policy = 'skip';
+        }
 
-        // DEBUG: Confirm flags are set
-        PLGT_Logger::cross_site_sync('DEBUG: Sync flags set', [
+        $acf_entity_sync_policy = isset($data['acf_entity_sync_policy']) ? sanitize_key($data['acf_entity_sync_policy']) : 'skip';
+        if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+            $acf_entity_sync_policy = 'skip';
+        }
+
+        $data['taxonomy_sync_policy'] = $taxonomy_sync_policy;
+        $data['skip_taxonomies'] = $taxonomy_sync_policy === 'skip';
+        $data['acf_entity_sync_policy'] = $acf_entity_sync_policy;
+        $data['skip_acf_entity_fields'] = $acf_entity_sync_policy === 'skip';
+
+        PLGT_Logger::cross_site_sync('Sync import policies set', [
             'skip_taxonomies' => $data['skip_taxonomies'],
+            'taxonomy_sync_policy' => $data['taxonomy_sync_policy'],
+            'acf_entity_sync_policy' => $data['acf_entity_sync_policy'],
             'skip_acf_entity_fields' => $data['skip_acf_entity_fields']
         ], 'info');
 
@@ -118,12 +131,18 @@ class Sync_REST_API
             $is_valid_lang = in_array($target_lang, $available_langs);
         }
 
-        if (!$is_valid_lang && Sync_Settings::is_logging_enabled()) {
-            PLGT_Logger::cross_site_sync('Invalid target language code', [
-                'post_id' => $result['post_id'],
-                'target_lang' => $target_lang,
-                'available_langs' => $available_langs ?? []
-            ], 'warning');
+        $lang_set = false;
+        $sync_warnings = [];
+
+        if (!$is_valid_lang) {
+            $sync_warnings[] = 'invalid_target_language';
+            if (Sync_Settings::is_logging_enabled()) {
+                PLGT_Logger::cross_site_sync('Invalid target language code', [
+                    'post_id' => $result['post_id'],
+                    'target_lang' => $target_lang,
+                    'available_langs' => $available_langs ?? []
+                ], 'warning');
+            }
         }
 
         // Set post language to target language
@@ -142,6 +161,10 @@ class Sync_REST_API
                 $lang_set = true;
             }
 
+            if (!$lang_set) {
+                $sync_warnings[] = 'post_language_not_set';
+            }
+
             if (Sync_Settings::is_logging_enabled()) {
                 if ($lang_set) {
                     PLGT_Logger::cross_site_sync('Post language set', [
@@ -158,12 +181,19 @@ class Sync_REST_API
                 }
             }
         } elseif (!$is_valid_lang) {
-            // If language is invalid, log error but continue
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Skipping language set - invalid language code', [
                     'post_id' => $result['post_id'],
                     'target_lang' => $target_lang
                 ], 'error');
+            }
+        } else {
+            $sync_warnings[] = 'post_language_setter_unavailable';
+            if (Sync_Settings::is_logging_enabled()) {
+                PLGT_Logger::cross_site_sync('Skipping language set - Polylang setter unavailable', [
+                    'post_id' => $result['post_id'],
+                    'target_lang' => $target_lang
+                ], 'warning');
             }
         }
 
@@ -177,36 +207,39 @@ class Sync_REST_API
         );
 
         if (is_wp_error($translate_result)) {
+            $sync_warnings[] = 'post_translation_failed';
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Translation failed', [
                     'post_id' => $result['post_id'],
                     'error' => $translate_result->get_error_message()
                 ], 'error');
             }
-            // Continue anyway - post was created
         }
 
-        // 6. Return success response
+        // 6. Return response
         $post = get_post($result['post_id']);
         $post_url = get_permalink($result['post_id']);
+        $is_complete = empty($sync_warnings);
 
         if (Sync_Settings::is_logging_enabled()) {
-            PLGT_Logger::cross_site_sync('Sync completed successfully', [
+            PLGT_Logger::cross_site_sync($is_complete ? 'Sync completed successfully' : 'Sync completed with warnings', [
                 'post_id' => $result['post_id'],
                 'source_post_id' => $data['source_post_id'] ?? 0,
-                'source_site' => $data['source_site'] ?? ''
-            ], 'info');
+                'source_site' => $data['source_site'] ?? '',
+                'warnings' => $sync_warnings
+            ], $is_complete ? 'info' : 'warning');
         }
 
         return new WP_REST_Response([
-            'success' => true,
+            'success' => $is_complete,
             'data' => [
                 'post_id' => $result['post_id'],
                 'post_url' => $post_url,
-                'post_title' => $post->post_title,
-                'message' => 'Post synced and translated successfully'
+                'post_title' => $post ? $post->post_title : '',
+                'message' => $is_complete ? 'Post synced and translated successfully' : 'Post synced with warnings',
+                'warnings' => $sync_warnings
             ]
-        ], 200);
+        ], $is_complete ? 200 : 207);
     }
 
     /**
@@ -223,7 +256,7 @@ class Sync_REST_API
 
         PLGT_Logger::cross_site_sync('Taxonomy sync request received', [
             'method' => $request->get_method(),
-            'headers' => $request->get_headers()
+            'headers' => self::get_safe_headers_for_log($request)
         ], 'info');
 
         // 1. Verify authentication
@@ -248,6 +281,10 @@ class Sync_REST_API
             return new WP_Error('missing_fields', 'Missing required fields: term_data, taxonomy', ['status' => 400]);
         }
 
+        if (empty($data['source_site']) || !is_string($data['source_site']) || !filter_var($data['source_site'], FILTER_VALIDATE_URL)) {
+            return new WP_Error('missing_fields', 'source_site must be a valid URL', ['status' => 400]);
+        }
+
         // 4. Import taxonomy term
         $importer = new Data_Importer();
         $result = $importer->import_taxonomy_term($data);
@@ -266,6 +303,7 @@ class Sync_REST_API
         $target_lang = $data['target_main_lang'] ?? 'vi';
         $term_id = $result['term_id'];
 
+        $term_warnings = [];
         if (function_exists('pll_set_term_language')) {
             $is_valid_lang = false;
             if (function_exists('pll_languages_list')) {
@@ -275,15 +313,36 @@ class Sync_REST_API
 
             if ($is_valid_lang) {
                 $current_lang = pll_get_term_language($term_id);
-                pll_set_term_language($term_id, $target_lang);
+                $term_lang_set = pll_set_term_language($term_id, $target_lang);
 
-                if (Sync_Settings::is_logging_enabled()) {
-                    PLGT_Logger::cross_site_sync('Term language set', [
-                        'term_id' => $term_id,
-                        'target_lang' => $target_lang,
-                        'previous_lang' => $current_lang
-                    ], 'info');
+                if ($term_lang_set) {
+                    if (Sync_Settings::is_logging_enabled()) {
+                        PLGT_Logger::cross_site_sync('Term language set', [
+                            'term_id' => $term_id,
+                            'target_lang' => $target_lang,
+                            'previous_lang' => $current_lang
+                        ], 'info');
+                    }
+                } else {
+                    $term_warnings[] = 'term_language_not_set';
+                    if (Sync_Settings::is_logging_enabled()) {
+                        PLGT_Logger::cross_site_sync('Failed to set term language', [
+                            'term_id' => $term_id,
+                            'target_lang' => $target_lang,
+                            'previous_lang' => $current_lang
+                        ], 'warning');
+                    }
                 }
+            } else {
+                $term_warnings[] = 'invalid_target_language';
+            }
+        } else {
+            $term_warnings[] = 'term_language_setter_unavailable';
+            if (Sync_Settings::is_logging_enabled()) {
+                PLGT_Logger::cross_site_sync('Skipping term language set - Polylang setter unavailable', [
+                    'term_id' => $term_id,
+                    'target_lang' => $target_lang
+                ], 'warning');
             }
         }
 
@@ -297,6 +356,7 @@ class Sync_REST_API
         );
 
         if (is_wp_error($translate_result)) {
+            $term_warnings[] = 'term_translation_failed';
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Taxonomy translation failed', [
                     'term_id' => $term_id,
@@ -320,19 +380,39 @@ class Sync_REST_API
             $term_url = get_term_link($term);
         }
 
+        $is_complete = empty($term_warnings);
+
         return new WP_REST_Response([
-            'success' => true,
+            'success' => $is_complete,
             'data' => [
                 'term_id' => $term_id,
                 'term_url' => $term_url,
-                'term_name' => $term ? $term->name : '',
+                'term_name' => $term && !is_wp_error($term) ? $term->name : '',
+                'message' => $is_complete ? 'Term synced and translated successfully' : 'Term synced with warnings',
+                'warnings' => $term_warnings,
             ]
-        ], 200);
+        ], $is_complete ? 200 : 207);
+    }
+
+    private static function get_safe_headers_for_log(WP_REST_Request $request)
+    {
+        $headers = $request->get_headers();
+        // WP canonicalizes header keys: strtolower + '-' => '_' (canonicalize_header_name()).
+        $sensitive_headers = ['x_signature', 'x_public_key', 'x_nonce', 'authorization', 'cookie'];
+
+        foreach ($headers as $name => $value) {
+            $normalized_name = str_replace('-', '_', strtolower($name));
+            if (in_array($normalized_name, $sensitive_headers, true)) {
+                $headers[$name] = ['[redacted]'];
+            }
+        }
+
+        return $headers;
     }
 
     /**
      * Verify authentication
-     * 
+     *
      * @param WP_REST_Request $request Request object
      * @return true|WP_Error
      */
@@ -342,7 +422,6 @@ class Sync_REST_API
         $timestamp = $request->get_header('X-Timestamp');
         $nonce = $request->get_header('X-Nonce');
         $signature = $request->get_header('X-Signature');
-        $client_public_key = $request->get_header('X-Public-Key');
         $source_site = $request->get_header('X-Source-Site');
         $body = $request->get_body();
 
@@ -350,19 +429,10 @@ class Sync_REST_API
         if (empty($timestamp) || empty($nonce) || empty($signature)) {
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Authentication failed: Missing required headers', [
-                    'headers' => $request->get_headers()
+                    'headers' => self::get_safe_headers_for_log($request)
                 ], 'warning');
             }
             return new WP_Error('rest_forbidden', __('Missing required authentication headers.', 'polylang-gpt-translate'), ['status' => 403]);
-        }
-
-        // Check if public key is provided (header or pre-configured)
-        $preconfigured_key = get_option('plgt_sync_web_a_public_key', '');
-        if (empty($client_public_key) && empty($preconfigured_key)) {
-            if (Sync_Settings::is_logging_enabled()) {
-                PLGT_Logger::cross_site_sync('Authentication failed: No public key provided (header or pre-configured)', [], 'warning');
-            }
-            return new WP_Error('rest_forbidden', __('Public key not provided.', 'polylang-gpt-translate'), ['status' => 403]);
         }
 
         // 1. Validate timestamp (prevent replay attacks)
@@ -383,43 +453,20 @@ class Sync_REST_API
         if (get_transient($nonce_transient_key)) {
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Authentication failed: Nonce already used', [
-                    'nonce' => $nonce
+                    'nonce_hash' => md5($nonce)
                 ], 'warning');
             }
             return new WP_Error('rest_forbidden', __('Nonce has already been used.', 'polylang-gpt-translate'), ['status' => 403]);
         }
-        set_transient($nonce_transient_key, true, 600); // Store nonce for 10 minutes
-
-        // 3. Get public key (from header or pre-configured)
-        $public_key_decoded = null;
-
-        // Try to get from header first
-        if (!empty($client_public_key)) {
-            $public_key_decoded = base64_decode($client_public_key);
-            if ($public_key_decoded === false) {
-                if (Sync_Settings::is_logging_enabled()) {
-                    PLGT_Logger::cross_site_sync('Authentication failed: Invalid public key encoding in header', [], 'warning');
-                }
-                return new WP_Error('rest_forbidden', __('Invalid public key encoding.', 'polylang-gpt-translate'), ['status' => 403]);
-            }
-        }
-
-        // If no key in header, try pre-configured key
+        // 3. Get public key - PINNED KEY ONLY (fail closed).
+        // Never trust a public key delivered in the same request it authenticates:
+        // an attacker could sign with their own keypair and supply its public half.
+        $public_key_decoded = Sync_Settings::get_web_a_public_key();
         if (empty($public_key_decoded)) {
-            $preconfigured_key = Sync_Settings::get_web_a_public_key();
-            if (!empty($preconfigured_key)) {
-                $public_key_decoded = $preconfigured_key;
-                if (Sync_Settings::is_logging_enabled()) {
-                    PLGT_Logger::cross_site_sync('Using pre-configured public key', [
-                        'key_hash' => md5($public_key_decoded)
-                    ], 'info');
-                }
-            } else {
-                if (Sync_Settings::is_logging_enabled()) {
-                    PLGT_Logger::cross_site_sync('Authentication failed: No public key provided', [], 'warning');
-                }
-                return new WP_Error('rest_forbidden', __('Public key not provided.', 'polylang-gpt-translate'), ['status' => 403]);
+            if (Sync_Settings::is_logging_enabled()) {
+                PLGT_Logger::cross_site_sync('Authentication failed: Web A public key is not configured', [], 'warning');
             }
+            return new WP_Error('rest_forbidden', __('Web A public key is not configured. Please contact the site administrator.', 'polylang-gpt-translate'), ['status' => 403]);
         }
 
         // 4. Verify RSA Signature
@@ -428,8 +475,7 @@ class Sync_REST_API
             if (Sync_Settings::is_logging_enabled()) {
                 PLGT_Logger::cross_site_sync('Authentication failed: Invalid RSA signature', [
                     'signature_hash' => md5($signature),
-                    'public_key_hash' => md5($public_key_decoded),
-                    'key_source' => !empty($client_public_key) ? 'header' : 'preconfigured'
+                    'public_key_hash' => md5($public_key_decoded)
                 ], 'warning');
             }
             return new WP_Error('rest_forbidden', __('Invalid signature.', 'polylang-gpt-translate'), ['status' => 403]);
@@ -448,6 +494,8 @@ class Sync_REST_API
                 return new WP_Error('rest_forbidden', __('Client IP not allowed.', 'polylang-gpt-translate'), ['status' => 403]);
             }
         }
+
+        set_transient($nonce_transient_key, true, 600); // Store nonce for 10 minutes
 
         // Optional: Store client public key
         if (!empty($source_site) && Sync_Settings::should_store_client_keys()) {
@@ -481,6 +529,10 @@ class Sync_REST_API
 
         if (empty($data['post_data']['post_title'])) {
             return new WP_Error('invalid_data', 'Post title is required', ['status' => 400]);
+        }
+
+        if (!is_string($data['source_site']) || !filter_var($data['source_site'], FILTER_VALIDATE_URL)) {
+            return new WP_Error('invalid_data', 'source_site must be a valid URL', ['status' => 400]);
         }
 
         return true;

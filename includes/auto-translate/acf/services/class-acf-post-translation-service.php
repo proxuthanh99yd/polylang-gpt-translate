@@ -18,9 +18,9 @@ class PLGT_ACF_Post_Translation_Service
     private $sync_guard;
 
     public function __construct(
-        PLGT_ACF_Post_Field_Processor $field_processor = null,
-        PLGT_ACF_Post_Blocker_Manager $blocker_manager = null,
-        PLGT_ACF_Post_Sync_Guard $sync_guard = null
+        ?PLGT_ACF_Post_Field_Processor $field_processor = null,
+        ?PLGT_ACF_Post_Blocker_Manager $blocker_manager = null,
+        ?PLGT_ACF_Post_Sync_Guard $sync_guard = null
     ) {
         $this->field_processor = $field_processor ?: new PLGT_ACF_Post_Field_Processor();
         $this->blocker_manager = $blocker_manager ?: new PLGT_ACF_Post_Blocker_Manager();

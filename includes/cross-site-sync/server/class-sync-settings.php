@@ -60,7 +60,9 @@ class Sync_Settings
             'plgt_settings',
             'plgt_sync_settings_section'
         );
-        register_setting('plgt_settings', 'plgt_sync_store_client_keys');
+        register_setting('plgt_settings', 'plgt_sync_store_client_keys', [
+            'sanitize_callback' => [__CLASS__, 'sanitize_checkbox']
+        ]);
 
         // Sync Logging
         add_settings_field(
@@ -70,7 +72,9 @@ class Sync_Settings
             'plgt_settings',
             'plgt_sync_settings_section'
         );
-        register_setting('plgt_settings', 'plgt_sync_enable_logging');
+        register_setting('plgt_settings', 'plgt_sync_enable_logging', [
+            'sanitize_callback' => [__CLASS__, 'sanitize_checkbox']
+        ]);
 
         // Handle key management actions
         add_action('admin_init', [__CLASS__, 'handle_key_actions']);
@@ -82,7 +86,7 @@ class Sync_Settings
     public static function render_section_description()
     {
         echo '<p>Configure cross-site sync settings for receiving sync requests from Web A.</p>';
-        echo '<p><strong>Note:</strong> Web A will send its public key in the request header. RSA signature verification is automatic.</p>';
+        echo '<p><strong>Note:</strong> Incoming requests are verified against the Web A public key configured below. The <code>X-Public-Key</code> request header is ignored for authentication.</p>';
     }
 
     /**
@@ -100,8 +104,8 @@ class Sync_Settings
             class="large-text code"
             placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"><?php echo esc_textarea($value); ?></textarea>
         <p class="description">
-            <strong>Optional:</strong> Pre-configure Web A's public key here. This allows you to verify requests even if the key is not sent in the header.<br>
-            <strong>Note:</strong> If left empty, Web B will use the public key from the request header (recommended).<br>
+            <strong>Required:</strong> Only requests signed with the matching private key are accepted.<br>
+            <strong>Warning:</strong> If left empty, ALL incoming sync requests are rejected with 403. The <code>X-Public-Key</code> request header is no longer trusted for authentication.<br>
             <strong>How to get:</strong> Copy the public key from Web A's settings page (Cross-Site Sync Client plugin).
         </p>
     <?php
@@ -208,6 +212,17 @@ class Sync_Settings
     }
 
     /**
+     * Sanitize checkbox setting
+     *
+     * @param mixed $input Raw input
+     * @return string Sanitized checkbox value
+     */
+    public static function sanitize_checkbox($input)
+    {
+        return $input === '1' || $input === 1 || $input === true ? '1' : '0';
+    }
+
+    /**
      * Handle key management actions
      */
     public static function handle_key_actions()
@@ -218,8 +233,8 @@ class Sync_Settings
         }
 
         // Delete client key
-        if (isset($_POST['plgt_delete_client_key']) && check_admin_referer('plgt_delete_client_key')) {
-            $source_site = sanitize_text_field($_POST['source_site'] ?? '');
+        if (isset($_POST['plgt_delete_client_key']) && current_user_can('manage_options') && check_admin_referer('plgt_delete_client_key')) {
+            $source_site = sanitize_text_field(wp_unslash($_POST['source_site'] ?? ''));
             if (!empty($source_site)) {
                 $key = 'plgt_sync_client_key_' . md5($source_site);
                 delete_option($key);

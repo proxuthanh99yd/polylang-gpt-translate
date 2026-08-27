@@ -45,7 +45,13 @@ class Post_Group_Updater
     {
         // INFO: Check if group contains relationship/taxonomy fields during cross-site sync
         $is_cross_site_sync = $original_id && $original_id === $post_id;
-        if ($is_cross_site_sync && self::has_blocked_sub_fields($field)) {
+        $acf_entity_sync_policy = $is_cross_site_sync ? sanitize_key(get_post_meta($post_id, '_plgt_acf_entity_sync_policy', true)) : 'import';
+        if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+            $acf_entity_sync_policy = 'skip';
+        }
+        $skip_acf_entity_fields = $is_cross_site_sync && $acf_entity_sync_policy === 'skip';
+
+        if ($skip_acf_entity_fields && self::has_blocked_sub_fields($field)) {
             PLGT_Logger::acf_post('GROUP CONTAINS BLOCKED SUB-FIELDS - will skip entity sub-fields during translation', [
                 'field_key' => $field_key,
                 'field_label' => $field['label'] ?? $field['name'] ?? 'unnamed',
@@ -171,7 +177,8 @@ class Post_Group_Updater
                                         'field_name' => $field_name,
                                         'sub_field_name' => $sub_field_name,
                                         'test_meta_key' => $test_meta_key,
-                                        'test_value' => substr($test_value, 0, 50),
+                                        'test_value_type' => gettype($test_value),
+                                        'test_value_length' => is_string($test_value) ? strlen($test_value) : null,
                                         'test_value_empty' => ($test_value === ''),
                                         'current_i' => $i,
                                         'post_id' => $post_id
@@ -285,8 +292,13 @@ class Post_Group_Updater
 
                     // SKIP: Skip entity sub-fields during cross-site sync
                     $is_cross_site_sync = $original_id && $original_id === $post_id;
+                    $acf_entity_sync_policy = $is_cross_site_sync ? sanitize_key(get_post_meta($post_id, '_plgt_acf_entity_sync_policy', true)) : 'import';
+                    if (!in_array($acf_entity_sync_policy, ['skip', 'import'], true)) {
+                        $acf_entity_sync_policy = 'skip';
+                    }
+                    $skip_acf_entity_fields = $is_cross_site_sync && $acf_entity_sync_policy === 'skip';
                     $entity_types = ['post_object', 'relationship', 'page_link', 'taxonomy'];
-                    if ($is_cross_site_sync && isset($sub_field['type']) && in_array($sub_field['type'], $entity_types)) {
+                    if ($skip_acf_entity_fields && isset($sub_field['type']) && in_array($sub_field['type'], $entity_types)) {
                         PLGT_Logger::acf_post('SKIPPING entity sub-field during cross-site sync translation', [
                             'field_label' => $field_label,
                             'sub_field_label' => $sub_field_label,
@@ -366,11 +378,10 @@ class Post_Group_Updater
                                 ->each(function ($nested_sub_field_to_log) use ($sub_value, $post_id) {
                                     $nested_sub_key_to_log = $nested_sub_field_to_log['name'];
                                     $nested_sub_value_to_log = $sub_value[$nested_sub_key_to_log];
-                                    $value_preview = strlen($nested_sub_value_to_log) > 100 ? substr($nested_sub_value_to_log, 0, 100) . '...' : $nested_sub_value_to_log;
                                     PLGT_Logger::acf_post('Nested sub field translated value', [
                                         'nested_sub_field_label' => $nested_sub_field_to_log['label'],
                                         'nested_sub_field_type' => $nested_sub_field_to_log['type'],
-                                        'value_preview' => $value_preview,
+                                        'value_length' => strlen($nested_sub_value_to_log),
                                         'post_id' => $post_id
                                     ], 'debug');
                                 });
@@ -438,8 +449,8 @@ class Post_Group_Updater
                                     PLGT_Logger::acf_post('Updated translated_value with returned sub field value', [
                                         'sub_field_label' => $sub_field_label,
                                         'sub_key' => $sub_key,
-                                        'updated_value' => $updated_sub_value,
-                                        'updated_value_formatted' => \PLGT_ACF_Field_Helpers::format_value_for_log($updated_sub_value),
+                                        'updated_value_type' => gettype($updated_sub_value),
+                                        'updated_value_count' => is_array($updated_sub_value) ? count($updated_sub_value) : null,
                                         'translated_value_keys_after_update' => array_keys($translated_value),
                                         'post_id' => $post_id
                                     ], 'debug');
@@ -457,8 +468,7 @@ class Post_Group_Updater
                     'field_name' => $field_name,
                     'field_key' => $field_key,
                     'translated_value_keys' => array_keys($translated_value),
-                    'translated_value' => $translated_value,
-                    'translated_value_formatted' => \PLGT_ACF_Field_Helpers::format_value_for_log($translated_value),
+                    'translated_value_count' => is_array($translated_value) ? count($translated_value) : null,
                     'post_id' => $post_id
                 ], 'debug');
 

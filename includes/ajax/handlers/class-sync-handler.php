@@ -18,8 +18,9 @@ if (!class_exists('PLGT_Ajax_Sync_Handler')) {
         public function handle_translate_sync()
         {
             // Log incoming data
-            PLGT_Logger::general('Translate Sync: Incoming POST data', [
-                'post_data' => $_POST
+            PLGT_Logger::general('Translate Sync: Incoming POST metadata', [
+                'post_keys' => array_keys($_POST),
+                'post_count' => count($_POST)
             ], 'debug');
 
             check_ajax_referer('plgt_translate_sync', 'nonce');
@@ -44,6 +45,10 @@ if (!class_exists('PLGT_Ajax_Sync_Handler')) {
                     'main_post_id' => $main_post_id
                 ], 'warning');
                 $this->send_error($error_msg);
+                return;
+            }
+
+            if (!$this->require_capability('edit_post', $post_id) || !$this->require_capability('edit_post', $main_post_id)) {
                 return;
             }
 
@@ -166,8 +171,8 @@ if (!class_exists('PLGT_Ajax_Sync_Handler')) {
             }
 
             // Clear cache
-            if (function_exists('wp_cache_flush')) {
-                wp_cache_flush();
+            if (function_exists('clean_post_cache')) {
+                clean_post_cache($post_id);
             }
 
             $this->send_success([
@@ -191,6 +196,10 @@ if (!class_exists('PLGT_Ajax_Sync_Handler')) {
 
             if (!$term_id || !$main_term_id) {
                 $this->send_error(__('Missing term ID or main term ID.', 'polylang-gpt-translate'));
+                return;
+            }
+
+            if (!$this->require_term_capability($term_id) || !$this->require_term_capability($main_term_id)) {
                 return;
             }
 
@@ -276,8 +285,8 @@ if (!class_exists('PLGT_Ajax_Sync_Handler')) {
             }
 
             // Clear cache
-            if (function_exists('wp_cache_flush')) {
-                wp_cache_flush();
+            if (function_exists('clean_term_cache')) {
+                clean_term_cache($term_id, $term->taxonomy);
             }
 
             // Log all ACF fields for all languages after translation
